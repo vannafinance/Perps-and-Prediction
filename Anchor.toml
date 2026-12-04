@@ -1,0 +1,21 @@
+skip_local_validator = true
+
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+vanna_credit_layer = "H37YVBG3eGtz89ofd7iDLc2PJgn12778392XeU2QJcGC"
+vanna_oracle = "FXY5DRfekMUTbUp4uyCFpCZmCccrp6kPq3hTM4GRihnc"
+vanna_validator = "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th"
+
+[provider]
+cluster = "https://rpc-devnet.solana.vanna.finance"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test --manifest-path tests/Cargo.toml"
+
+[hooks]

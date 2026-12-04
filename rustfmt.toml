@@ -1,0 +1,3 @@
+# Lines run to 120 columns, and short items (struct literals, calls, chains) stay on one line while they fit.
+max_width = 120
+use_small_heuristics = "Max"

@@ -1,0 +1,25 @@
+.anchor
+.DS_Store
+target
+node_modules
+dist
+build
+test-ledger
+.yarn
+.vscode
+.claude
+*.log
+
+# Local Surfpool fork state and logs
+.surfpool/
+
+# Secrets — never commit keypairs or env files
+*-keypair.json
+id.json
+.env
+.env.*
+!.env.example
+
+# Python caches (scripts/dump-*.py)
+__pycache__/
+*.pyc

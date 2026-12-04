@@ -1,0 +1,30 @@
+[package]
+name = "vanna_oracle"
+version = "0.1.0"
+description = "Vanna's oracle: the value of every token a margin holds or owes (Pyth, Scope, Kamino and Perena receipts)"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "vanna_oracle"
+
+[features]
+# The core calls get_price on every borrow, withdrawal, call and liquidation: logging its name costs ~100 CU each time.
+default = ["no-log-ix-name"]
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "vanna_credit_layer/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[lints]
+workspace = true
+
+[dependencies]
+anchor-lang = "1.1.2"
+anchor-spl = { version = "1.1.2", features = ["token_2022"] }
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
+vanna_credit_layer = { path = "../vanna_credit_layer", features = ["no-entrypoint"] }

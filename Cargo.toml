@@ -1,0 +1,27 @@
+[workspace]
+members = [
+    "programs/*",
+    "tests",
+]
+# Other protocols Vanna integrates (git submodules) keep their own workspaces; their crates are path dependencies.
+exclude = [
+    "ecosystem"
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89.0"
+
+[workspace.lints.rust]
+# The programs build for `target_os = "solana"`, a target rustc's cfg check does not list.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+[profile.release.build-override]
+opt-level = 3
+incremental = false
+codegen-units = 1
