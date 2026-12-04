@@ -1,0 +1,107 @@
+[package]
+name = "vanna-tests"
+version = "0.1.0"
+description = "Integration tests for the Vanna programs: LiteSVM runs the built .so files, alongside mainnet snapshots of the protocols they call"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The suites load target/deploy/*.so, so build the programs (cargo build-sbf) before running them.
+[dev-dependencies]
+vanna_credit_layer = { path = "../programs/vanna_credit_layer" }
+vanna_oracle = { path = "../programs/vanna_oracle", features = ["no-entrypoint"] }
+vanna_validator = { path = "../programs/vanna_validator", features = ["no-entrypoint"] }
+anchor-lang = { version = "1.1.2", features = ["init-if-needed", "event-cpi"] }
+anchor-spl = { version = "1.1.2", features = ["token_2022"] }
+bytemuck = "1"
+pyth-solana-receiver-sdk = "2.0.0"
+litesvm = "0.10.0"
+solana-message = "3.0.1"
+solana-transaction = "3.0.2"
+solana-signer = "3.0.0"
+solana-keypair = "3.0.1"
+solana-account = "3.4.0"
+solana-system-interface = "3.3.0"
+solana-program-pack = "3.1.0"
+spl-token-interface = "2.0.0"
+flate2 = "1"
+serde_json = "1"
+solana-last-restart-slot = { version = "3.2.0", features = ["sysvar"] }
+sha2 = "0.10"
+base64 = "0.22"
+
+[[test]]
+name = "test_admin_and_lifecycle"
+path = "test_admin_and_lifecycle.rs"
+
+[[test]]
+name = "test_full_flow"
+path = "test_full_flow.rs"
+
+[[test]]
+name = "test_liquidation"
+path = "test_liquidation.rs"
+
+[[test]]
+name = "test_security"
+path = "test_security.rs"
+
+[[test]]
+name = "test_allowed_tokens"
+path = "test_allowed_tokens.rs"
+
+[[test]]
+name = "test_hardening"
+path = "test_hardening.rs"
+
+[[test]]
+name = "test_interest_rate"
+path = "test_interest_rate.rs"
+
+[[test]]
+name = "test_math"
+path = "test_math.rs"
+
+[[test]]
+name = "test_state"
+path = "test_state.rs"
+
+[[test]]
+name = "test_oracle"
+path = "test_oracle.rs"
+
+[[test]]
+name = "test_oracle_live"
+path = "test_oracle_live.rs"
+
+[[test]]
+name = "test_held_tokens"
+path = "test_held_tokens.rs"
+
+[[test]]
+name = "test_token_limit"
+path = "test_token_limit.rs"
+
+[[test]]
+name = "kamino"
+path = "external/kamino/main.rs"
+
+[[test]]
+name = "perena"
+path = "external/perena/main.rs"
+
+[[test]]
+name = "jupiter"
+path = "external/jupiter/main.rs"
+
+[[test]]
+name = "audit"
+path = "audit/main.rs"
+
+[[test]]
+name = "audit_findings"
+path = "audit_findings/main.rs"
+
+[[test]]
+name = "audit_findings_perena"
+path = "audit_findings/perena/main.rs"
