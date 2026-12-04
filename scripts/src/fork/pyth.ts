@@ -38,8 +38,6 @@ const REFERENCE_PRICE: Record<string, { name: string; price: number }> = {
   ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d: { name: "wsol", price: 118 },
   f8d8d6b6c866c8b2624fb5b679ae846738725e5fc887fa8e927c8d8645018a2b: { name: "jupsolrate", price: 1.21 },
   "8ed858a2214e892c9371694fb6c8a9037b6ed4052c4edf209f8cb988484e81d9": { name: "jupusd", price: 1 },
-  // Jupiter, 2026-11-16.
-  "38846ec4d0dbe808091817f5c0d6ab8058e25422348ddf97db52b6c378a93bf9": { name: "skr", price: 0.0105 },
 };
 const SOL_FEED = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
 

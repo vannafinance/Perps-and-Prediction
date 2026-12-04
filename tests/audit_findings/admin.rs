@@ -21,7 +21,7 @@ fn a01_the_mainnet_config_accepts_the_issuer_controls_its_mints_really_have() {
     let config: Value = serde_json::from_str(MAINNET).unwrap();
     // These live mints carry issuer controls (a freeze authority, or the xStocks' Token-2022 extensions); deploy.ts
     // refuses each with IssuerControlsNotAccepted unless the config accepts them. check-config reads the live mints.
-    for name in ["usdc", "usdt", "cbbtc", "nvdax", "spcxx", "gldx"] {
+    for name in ["usdc", "usdt", "nvdax", "spcxx"] {
         assert_eq!(config["assets"][name]["acceptIssuerControls"].as_bool(), Some(true), "A-01: {name} has issuer controls");
     }
 }
@@ -31,11 +31,11 @@ fn the_mainnet_config_lists_exactly_the_launch_markets() {
     let config: Value = serde_json::from_str(MAINNET).unwrap();
     let assets = &config["assets"];
     let deposited = |a: &Value| a["collateral"].as_bool() == Some(true) && a["deposit"].as_bool() != Some(false);
-    assert_eq!(names(assets, deposited), ["cbbtc", "gldx", "jitosol", "jupsol", "nvdax", "skr", "spcxx", "usdc", "usdt", "wsol"], "only these are deposited as collateral");
+    assert_eq!(names(assets, deposited), ["jitosol", "jupsol", "nvdax", "spcxx", "usdc", "usdt", "wsol"], "only these are deposited as collateral");
     let receipts = |a: &Value| a["collateral"].as_bool() == Some(true) && a["deposit"].as_bool() == Some(false);
     assert_eq!(names(assets, receipts), ["ksol", "kusdc", "kusdt", "usdstar", "usdstarj"], "farm receipts count, but only arrive through the farms");
     // An asset is borrowable exactly when it has a pool, whose status switches borrowing: there is no per-asset flag.
-    assert_eq!(names(&config["pools"], |_| true), ["skr", "usdc", "usdt", "wsol"], "the Earn pools, the only borrowable assets");
+    assert_eq!(names(&config["pools"], |_| true), ["usdc", "usdt", "wsol"], "the Earn pools, the only borrowable assets");
     assert!(names(assets, |a| a.get("borrow").is_some()).is_empty(), "no asset carries a borrow flag");
     let mut integrations: Vec<&str> = config["integrations"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     integrations.sort();

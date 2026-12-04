@@ -6,7 +6,7 @@ import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import { chain, pythFeedAccount, SCOPE_PRICES } from "./chain";
 
-export type AssetKey = "usdc" | "usdt" | "wsol" | "jitosol" | "jupsol" | "jupusd" | "nvdax" | "tslax" | "googlx" | "aaplx" | "skr";
+export type AssetKey = "usdc" | "usdt" | "wsol" | "jitosol" | "jupsol" | "jupusd" | "nvdax" | "tslax" | "googlx" | "aaplx";
 
 export const ASSET_MINTS: Record<AssetKey, PublicKey> = {
   usdc: new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
@@ -19,8 +19,6 @@ export const ASSET_MINTS: Record<AssetKey, PublicKey> = {
   tslax: new PublicKey("XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB"),
   googlx: new PublicKey("XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN"),
   aaplx: new PublicKey("XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp"),
-  // Seeker (Solana Mobile). Registered for the mobile app only; the website does not list it.
-  skr: new PublicKey("SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3"),
 };
 export const USDC_MINT = ASSET_MINTS.usdc;
 
@@ -35,7 +33,6 @@ export const ASSET_DECIMALS: Record<AssetKey, number> = {
   tslax: 8,
   googlx: 8,
   aaplx: 8,
-  skr: 6,
 };
 
 const TOKEN_2022_ASSETS: readonly AssetKey[] = ["nvdax", "tslax", "googlx", "aaplx"];
@@ -50,7 +47,6 @@ export const PYTH_FEED_IDS = {
   wsol: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
   jupsolRate: "f8d8d6b6c866c8b2624fb5b679ae846738725e5fc887fa8e927c8d8645018a2b",
   jupusd: "8ed858a2214e892c9371694fb6c8a9037b6ed4052c4edf209f8cb988484e81d9",
-  skr: "38846ec4d0dbe808091817f5c0d6ab8058e25422348ddf97db52b6c378a93bf9",
 } as const;
 export type PythFeedKey = keyof typeof PYTH_FEED_IDS;
 
@@ -82,8 +78,6 @@ export const ASSET_ORACLES: Record<AssetKey, AssetOracle> = {
   // Scope entries read from Kamino's GOOGLx / AAPLx reserves (4wg6rEkG…, CKJbqakb…), as for NVDAx / TSLAx.
   googlx: { scope: { chain: chain(326), twap: chain(265) }, maxAgeSecs: 300, maxTwapDivergenceBps: 500, maxConfidenceBps: 200 },
   aaplx: { scope: { chain: chain(317), twap: chain(259) }, maxAgeSecs: 300, maxTwapDivergenceBps: 500, maxConfidenceBps: 200 },
-  // Pyth Crypto.SKR/USD only (no Scope entry).
-  skr: { pyth: "skr", maxAgeSecs: 180, maxTwapDivergenceBps: 300, maxConfidenceBps: 200 },
 };
 
 /** The accounts the oracle reads to price `asset`: Scope prices, then its Pyth feed and factor. */

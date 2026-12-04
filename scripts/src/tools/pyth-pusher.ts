@@ -1,6 +1,6 @@
 /**
  * Keeps the Pyth push accounts a network config reads fresh, for the feeds Pyth does not keep fresh on that
- * cluster itself (on mainnet: SKR has no push account at all, and the xStock feeds lag by weeks):
+ * cluster itself (on mainnet the xStock feeds lag by weeks):
  *
  *   npm run pyth-pusher -- --network mainnet --keypair ~/.config/solana/pusher.json
  *   npm run pyth-pusher -- --network mainnet --dry-run --once      # read-only: ages, what would be pushed

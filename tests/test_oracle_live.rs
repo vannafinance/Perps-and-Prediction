@@ -1,3 +1,4 @@
+git add scripts
 mod common;
 
 use anchor_lang::__private::base64::{engine::general_purpose::STANDARD, Engine};
