@@ -1,0 +1,33 @@
+{
+  "name": "vanna-credit-layer-scripts",
+  "version": "0.2.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "CLI scripts covering every Vanna credit layer instruction, run against a local mainnet fork.",
+  "scripts": {
+    "postinstall": "patch-package",
+    "deploy": "tsx src/deploy/index.ts",
+    "devnet": "tsx src/devnet/index.ts",
+    "integrations-fork": "tsx src/fork/integrations.ts",
+    "deploy-fork": "tsx src/fork/deploy-programs.ts",
+    "check-config": "tsx src/tools/check-config.ts",
+    "pyth-pusher": "tsx src/tools/pyth-pusher.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "tsx --test test/deploy.test.ts"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "0.32.1",
+    "@pythnetwork/hermes-client": "^3.1.0",
+    "@pythnetwork/pyth-solana-receiver": "^0.16.0",
+    "@pythnetwork/solana-utils": "^0.6.0",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "litesvm": "^0.8.0",
+    "patch-package": "^8.0.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

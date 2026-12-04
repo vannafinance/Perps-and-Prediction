@@ -1,0 +1,31 @@
+{
+  "rpc": "http://127.0.0.1:8899",
+  "fork": true,
+  "accountLimit": 128,
+  "scopePrices": "3t4JZcueEzTbVP6kLxXrL3VpWx45jDer4eqysweBchNH",
+  "protocol": {"treasury": "admin", "maxAssetsPerMargin": 20, "maxDebtsPerMargin": 2, "maxTokensPerMargin": 6, "healthLineBps": 11000, "borrowLineBps": 12500},
+  "assets": {
+    "usdc": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "decimals": 6, "collateral": true, "acceptIssuerControls": true, "oracle": {"scope": {"chain": [9], "twap": [456]}, "pyth": "eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a", "maxAgeSecs": 180, "maxTwapDivergenceBps": 300, "maxConfidenceBps": 200}},
+    "usdt": {"mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "decimals": 6, "collateral": true, "acceptIssuerControls": true, "oracle": {"scope": {"chain": [120], "twap": [457]}, "pyth": "2b89b9dc8fdf9f34709a5b106b472f0f39bb6ca9ce04b0fd7f2e971688e2e53b", "maxAgeSecs": 300, "maxTwapDivergenceBps": 300, "maxConfidenceBps": 200}},
+    "wsol": {"mint": "So11111111111111111111111111111111111111112", "decimals": 9, "collateral": true, "oracle": {"scope": {"chain": [3], "twap": [455]}, "pyth": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", "maxAgeSecs": 120, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "skr": {"mint": "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3", "decimals": 6, "collateral": true, "oracle": {"pyth": "38846ec4d0dbe808091817f5c0d6ab8058e25422348ddf97db52b6c378a93bf9", "maxAgeSecs": 180, "maxConfidenceBps": 200}},
+    "jitosol": {"mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", "decimals": 9, "collateral": true, "oracle": {"scope": {"chain": [210, 3], "twap": [210, 455]}, "pyth": "67be9f519b95cf24338801051f9a808eff0a578ccb388db73b7f6fe1de019ffb", "maxAgeSecs": 120, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "jupsol": {"mint": "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", "decimals": 9, "collateral": true, "oracle": {"scope": {"chain": [224, 3], "twap": [224, 455]}, "pyth": "f8d8d6b6c866c8b2624fb5b679ae846738725e5fc887fa8e927c8d8645018a2b", "pythFactor": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", "maxAgeSecs": 120, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "nvdax": {"mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", "decimals": 8, "tokenProgram": "token-2022", "collateral": true, "acceptIssuerControls": true, "oracle": {"scope": {"chain": [332], "twap": [269]}, "maxAgeSecs": 300, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "spcxx": {"mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8", "decimals": 8, "tokenProgram": "token-2022", "collateral": true, "acceptIssuerControls": true, "oracle": {"pyth": "e8e2234a06b288fedde43ae9450cb288886ecb3259ad2f41d0067f02244a0101", "maxAgeSecs": 300, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "gldx": {"mint": "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re", "decimals": 8, "tokenProgram": "token-2022", "collateral": true, "acceptIssuerControls": true, "oracle": {"pyth": "e7d1138d0083368634087268c64b7bea0b4101a6365f83915cba9e76a8364b96", "maxAgeSecs": 300, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "cbbtc": {"mint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", "decimals": 8, "collateral": true, "acceptIssuerControls": true, "oracle": {"pyth": "2817d7bfe5c64b8ea956e9a26f573ef64e72e4d7891f2d6af9bcc93f7aff9a97", "maxAgeSecs": 120, "maxTwapDivergenceBps": 500, "maxConfidenceBps": 200}},
+    "ksol": {"mint": "2UywZrUdyqs5vDchy7fKQJKau2RVyuzBev2XKGPDSiX1", "decimals": 6, "collateral": true, "deposit": false, "oracle": {"same": "wsol", "receipt": {"account": "d4A2prbA2whesmvHaL88BH6Ewn5N4bTSU2Ze8P6Bc4Q", "program": "kamino"}}},
+    "kusdc": {"mint": "B8V6WVjPxW1UGwVDfxH2d2r8SyT4cqn7dQRK6XneVa7D", "decimals": 6, "collateral": true, "deposit": false, "oracle": {"same": "usdc", "receipt": {"account": "D6q6wuQSrifJKZYpR1M8R4YawnLDtDsMmWM1NbBmgJ59", "program": "kamino"}}},
+    "kusdt": {"mint": "B8zf4kojJbwgCRKA7rLaLhRCZBGhgAJp8wPBVZZHMhSv", "decimals": 6, "collateral": true, "deposit": false, "oracle": {"same": "usdt", "receipt": {"account": "H3t6qZ1JkguCNTi9uzVKqQ7dvt2cum4XiXWom6Gn5e5S", "program": "kamino"}}},
+    "usdstar": {"mint": "star9agSpjiFe3M49B3RniVU4CMBBEK3Qnaqn3RGiFM", "decimals": 6, "collateral": true, "deposit": false, "oracle": {"receipt": {"account": "ECJGrTZ6QYMEwiEAnL4oReWF126uc22e9Lojy9qyCjHT", "program": "perena"}, "maxAgeSecs": 3600}},
+    "usdstarj": {"mint": "3AJYCjrhKitmBd8tRUurPA5dGHCAQh6A8L9DkuSC37Rm", "decimals": 6, "collateral": true, "deposit": false, "oracle": {"receipt": {"account": "FbsiAonbNrC3EKWMrZxx9iSc5Q7e7zSAkro4tD8dQQJS", "program": "perena"}, "maxAgeSecs": 3600}}
+  },
+  "pools": {
+    "usdc": {"rateCurve": {"linear": "0.01", "jump": "0.3", "multiplier": "3.5"}, "reserveFactorBps": 1000, "supplyCap": "5000000", "borrowCap": "4000000", "status": "active"},
+    "usdt": {"rateCurve": {"linear": "0.01", "jump": "0.3", "multiplier": "3.5"}, "reserveFactorBps": 1000, "supplyCap": "5000000", "borrowCap": "4000000", "status": "active"},
+    "wsol": {"rateCurve": {"linear": "0.01", "jump": "0.3", "multiplier": "3.5"}, "reserveFactorBps": 1000, "supplyCap": "30000", "borrowCap": "24000", "status": "active"},
+    "skr": {"rateCurve": {"linear": "0.02", "jump": "0.5", "multiplier": "5"}, "reserveFactorBps": 1500, "supplyCap": "uncapped", "borrowCap": "uncapped", "status": "active"}
+  },
+  "integrations": ["kamino", "jupiter", "perena"]
+}
