@@ -1,4 +1,5 @@
 {
+  "resolver": "admin",
   "keeper": "admin",
   "maxSwapLossBps": 10,
   "markets": {

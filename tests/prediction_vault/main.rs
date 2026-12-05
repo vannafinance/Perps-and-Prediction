@@ -35,6 +35,7 @@ mod integration {
     mod keeper_cycle;
     mod market_isolation;
     mod redeem;
+    mod resolution;
     mod swap_guards;
     mod transfer;
     mod vanna_multi_pool;
@@ -44,5 +45,6 @@ mod integration {
 }
 
 mod invariant {
+    mod lifecycle;
     mod open_market;
 }

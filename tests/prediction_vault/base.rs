@@ -11,7 +11,8 @@
 //!   is the pools' yield. A seed lender supplies first, as the pool would have lenders other than vaults.
 //!
 //! Not real: CASH, USDC and collateral balances are written into token accounts (only Bridge and Circle mint CASH and
-//! USDC), and Pyth price accounts are written directly at the Pyth push-oracle addresses (as Vanna's own suite does).
+//! USDC), Pyth price accounts are written directly at the Pyth push-oracle addresses (as Vanna's own suite does), and
+//! World's operator signs with a placeholder signature, which is why signature verification is off.
 //!
 //! Time only moves through [`Env::warp`], which also refreshes the Vanna reserve, so between warps the reserve's stored
 //! state is exactly what the pool program sees. Every accounting helper derives its value from raw chain state the way
@@ -40,7 +41,11 @@ use outcome_yield_pool::interface::predict::{MERGE_DISCRIMINATOR, SPLIT_DISCRIMI
 use outcome_yield_pool::libraries::shares_math::{VIRTUAL_ASSETS, VIRTUAL_SHARES};
 use outcome_yield_pool::state::*;
 
-pub use outcome_yield_pool::state::{LossBudget, Pool as PoolState};
+pub use outcome_yield_pool::state::{LossBudget, Pool as PoolState, PoolStatus};
+
+/// World's operator key: it creates, resolves, pays out and closes every market. The pool never requires its
+/// signature; it is the key whose `determine_outcome` the pool reads at settlement.
+pub const WORLD_OPERATOR: Pubkey = anchor_lang::prelude::pubkey!("DDucv2DeUsTsg1rfAcWAnUSUVpqfdHEzxX66ARB2JYVg");
 
 pub const TOKEN_2022: Pubkey = spl_token_2022_interface::ID;
 pub const SPL_TOKEN: Pubkey = anchor_lang::prelude::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -50,6 +55,15 @@ pub const WHIRLPOOL_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("whirLbMiicV
 const COMPUTE_BUDGET: Pubkey = anchor_lang::prelude::pubkey!("ComputeBudget111111111111111111111111111111");
 const LOOKUP_TABLE_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("AddressLookupTab1e1111111111111111111111111");
 pub const PYTH_RECEIVER: Pubkey = anchor_lang::prelude::pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+
+/// prediCt's Anchor event-CPI authority, `["__event_authority"]`.
+pub const EVENT_AUTHORITY: Pubkey = anchor_lang::prelude::pubkey!("3szuQmavzLtzPitk9LbuUtcRd6W3299f7zNGNKD5vK82");
+const DETERMINE_OUTCOME: [u8; 8] = [0x18, 0x71, 0x16, 0x66, 0x31, 0x95, 0x6d, 0x52];
+const REDEEM_OUTCOME_FOR_USER: [u8; 8] = [0x00, 0x11, 0xa7, 0x62, 0xe9, 0x1c, 0x6b, 0x34];
+const BURN_WORTHLESS_OUTCOME: [u8; 8] = [0xb0, 0x80, 0xce, 0x01, 0x6e, 0x20, 0x5a, 0x2d];
+const CLOSE_MARKET: [u8; 8] = [0x58, 0x9a, 0xf8, 0xba, 0x30, 0x0e, 0x7b, 0xf4];
+/// Byte offset of the payout wallet in prediCt's 113-byte `UserSettings` account.
+const USER_SETTINGS_PAYOUT_OFFSET: usize = 41;
 
 pub const CASH_DECIMALS: u8 = 6;
 /// One whole CASH, USDC or outcome token.
@@ -382,7 +396,7 @@ pub struct World {
 
 pub struct Env {
     pub svm: LiteSVM,
-    /// Pool config admin, upgrade authority and fee payer.
+    /// Pool config admin, resolver, upgrade authority and fee payer.
     pub admin: Keypair,
     /// The config's keeper: merges within `KEEPER_LOSS_BPS` of par.
     pub keeper: Keypair,
@@ -594,6 +608,7 @@ impl Env {
         svm.set_sysvar(&clock);
 
         let markets = world.markets.clone();
+        svm.airdrop(&WORLD_OPERATOR, 100_000_000_000).unwrap();
         let admin = funded(&mut svm);
         let keeper = funded(&mut svm);
         let vanna_admin = funded(&mut svm);
@@ -732,6 +747,14 @@ impl Env {
     /// Sends as `signer`, who also pays.
     pub fn send_as(&mut self, signer: &Keypair, ixs: &[Instruction]) -> TransactionResult {
         self.send(signer, ixs, &[])
+    }
+
+    /// Sends as World's operator key, which pays and signs. Its signature is a placeholder: the chain runs without
+    /// signature verification, so this exercises exactly the instructions World's operator sends.
+    pub fn send_as_operator(&mut self, ixs: &[Instruction]) -> TransactionResult {
+        let msg = self.compile(&WORLD_OPERATOR, ixs, &[WORLD_OPERATOR]);
+        let signatures = vec![Default::default(); msg.header.num_required_signatures as usize];
+        self.svm.send_transaction(VersionedTransaction { signatures, message: VersionedMessage::V0(msg) })
     }
 
     /* RAW STATE */
@@ -1119,6 +1142,33 @@ impl Env {
         predict_ix(discriminator, accounts, &amount.to_le_bytes())
     }
 
+    /// World's operator writes the result: `10000` when YES wins, `0` when NO wins.
+    pub fn determine_outcome(&mut self, market: &Market, outcome: u16) -> TransactionResult {
+        let accounts = vec![
+            AccountMeta::new(WORLD_OPERATOR, true),
+            AccountMeta::new(market.market, false),
+            AccountMeta::new_readonly(EVENT_AUTHORITY, false),
+            AccountMeta::new_readonly(PREDICT_PROGRAM_ID, false),
+        ];
+        self.send_as_operator(&[predict_ix(DETERMINE_OUTCOME, accounts, &outcome.to_le_bytes())])
+    }
+
+    pub fn user_settings_pda(user: &Pubkey) -> Pubkey {
+        Pubkey::find_program_address(&[b"user_settings", user.as_ref()], &PREDICT_PROGRAM_ID).0
+    }
+
+    /// Where prediCt sends `holder`'s winnings: the payout wallet in their `UserSettings`, or the holder itself.
+    pub fn payout_wallet(&self, holder: &Pubkey) -> Pubkey {
+        match self.svm.get_account(&Self::user_settings_pda(holder)) {
+            Some(a) if a.owner == PREDICT_PROGRAM_ID && a.data.len() >= USER_SETTINGS_PAYOUT_OFFSET + 32 => {
+                Pubkey::new_from_array(
+                    a.data[USER_SETTINGS_PAYOUT_OFFSET..USER_SETTINGS_PAYOUT_OFFSET + 32].try_into().unwrap(),
+                )
+            }
+            _ => *holder,
+        }
+    }
+
     /// (mint, owner) of a token account.
     pub fn token_account_info(&self, token_account: &Pubkey) -> (Pubkey, Pubkey) {
         let data = self.svm.get_account(token_account).expect("token account missing").data;
@@ -1126,6 +1176,107 @@ impl Env {
             Pubkey::new_from_array(data[..32].try_into().unwrap()),
             Pubkey::new_from_array(data[32..64].try_into().unwrap()),
         )
+    }
+
+    /// World's operator redeems `holder`'s whole winning balance for CASH, paid to the holder's payout wallet.
+    pub fn redeem_for_user(&mut self, market: &Market, winning_mint: &Pubkey, holder: &Pubkey) -> TransactionResult {
+        self.redeem_token_account(market, &ata(holder, winning_mint))
+    }
+
+    /// `redeem_outcome_for_user` on any winning token account.
+    pub fn redeem_token_account(&mut self, market: &Market, token_account: &Pubkey) -> TransactionResult {
+        let (winning_mint, holder) = self.token_account_info(token_account);
+        let payout = self.payout_wallet(&holder);
+        let accounts = vec![
+            AccountMeta::new(WORLD_OPERATOR, true),
+            AccountMeta::new(holder, false),
+            AccountMeta::new(market.market, false),
+            AccountMeta::new_readonly(CASH_MINT, false),
+            AccountMeta::new(winning_mint, false),
+            AccountMeta::new(*token_account, false),
+            AccountMeta::new_readonly(payout, false),
+            AccountMeta::new(ata(&payout, &CASH_MINT), false),
+            AccountMeta::new(market.cash_vault, false),
+            AccountMeta::new_readonly(Self::user_settings_pda(&holder), false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(ATA_PROGRAM, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+            AccountMeta::new_readonly(EVENT_AUTHORITY, false),
+            AccountMeta::new_readonly(PREDICT_PROGRAM_ID, false),
+        ];
+        self.send_as_operator(&[predict_ix(REDEEM_OUTCOME_FOR_USER, accounts, &[])])
+    }
+
+    /// Burns `holder`'s whole losing balance after resolution. prediCt requires no signer for this.
+    pub fn burn_worthless(&mut self, market: &Market, losing_mint: &Pubkey, holder: &Pubkey) -> TransactionResult {
+        self.burn_token_account(market, &ata(holder, losing_mint))
+    }
+
+    /// `burn_worthless_outcome` on any losing token account.
+    pub fn burn_token_account(&mut self, market: &Market, token_account: &Pubkey) -> TransactionResult {
+        let (losing_mint, holder) = self.token_account_info(token_account);
+        let accounts = vec![
+            AccountMeta::new(market.market, false),
+            AccountMeta::new(losing_mint, false),
+            AccountMeta::new(*token_account, false),
+            AccountMeta::new(holder, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(EVENT_AUTHORITY, false),
+            AccountMeta::new_readonly(PREDICT_PROGRAM_ID, false),
+        ];
+        self.send_as_operator(&[predict_ix(BURN_WORTHLESS_OUTCOME, accounts, &[])])
+    }
+
+    /// What World's operator does between `determine_outcome` and `close_market`: pays out every winning balance and
+    /// burns every losing one, for the market's real holders from the snapshot plus `wallets` (test users, pools).
+    pub fn wind_down(&mut self, market: &Market, yes_won: bool, wallets: &[Pubkey]) {
+        let index = self.markets.iter().position(|m| m.market == market.market).expect("not a live market");
+        let (win, lose) = if yes_won { (market.yes_mint, market.no_mint) } else { (market.no_mint, market.yes_mint) };
+        let mut accounts = self.world.holders[index].clone();
+        for w in wallets {
+            accounts.extend([ata(w, &win), ata(w, &lose)]);
+        }
+        accounts.sort();
+        accounts.dedup();
+        for account in accounts {
+            if self.balance(&account) == 0 {
+                continue;
+            }
+            let (mint, owner) = self.token_account_info(&account);
+            if mint == win {
+                // prediCt funds a missing payout CASH account only from the closed outcome account's rent, which
+                // does not cover it, so the operator creates it first when needed.
+                let payout = self.payout_wallet(&owner);
+                if !self.account_exists(&ata(&payout, &CASH_MINT)) {
+                    let ix =
+                        create_associated_token_account_idempotent(&WORLD_OPERATOR, &payout, &CASH_MINT, &TOKEN_2022);
+                    self.send_as_operator(&[ix]).unwrap();
+                }
+                self.redeem_token_account(market, &account).unwrap();
+            } else {
+                self.burn_token_account(market, &account).unwrap();
+            }
+        }
+    }
+
+    /// World's operator deletes the market: both outcome mints, the CASH vault and the Market account.
+    pub fn close_market(&mut self, market: &Market) -> TransactionResult {
+        let operator_cash = self.ensure_ata(&WORLD_OPERATOR, &CASH_MINT);
+        let accounts = vec![
+            AccountMeta::new(market.market, false),
+            AccountMeta::new(WORLD_OPERATOR, true),
+            AccountMeta::new_readonly(CASH_MINT, false),
+            AccountMeta::new(operator_cash, false),
+            AccountMeta::new(market.yes_mint, false),
+            AccountMeta::new(market.no_mint, false),
+            AccountMeta::new(market.cash_vault, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(TOKEN_2022, false),
+            AccountMeta::new_readonly(EVENT_AUTHORITY, false),
+            AccountMeta::new_readonly(PREDICT_PROGRAM_ID, false),
+        ];
+        self.send_as_operator(&[predict_ix(CLOSE_MARKET, accounts, &[])])
     }
 
     /* POOL PROGRAM: ADMIN */
@@ -1146,7 +1297,7 @@ impl Env {
         Pubkey::find_program_address(&[POOL_SEED, market.as_ref(), reserve.as_ref()], &outcome_yield_pool::ID).0
     }
 
-    pub fn initialize_config_ix(admin: &Pubkey, keeper: &Pubkey, loss_bps: u16) -> Instruction {
+    pub fn initialize_config_ix(admin: &Pubkey, resolver: &Pubkey, keeper: &Pubkey, loss_bps: u16) -> Instruction {
         pool_ix(
             outcome_yield_pool::accounts::InitializeConfig {
                 admin: *admin,
@@ -1155,13 +1306,17 @@ impl Env {
                 program_data: program_data_pda(&outcome_yield_pool::ID),
                 system_program: SYSTEM_PROGRAM,
             },
-            outcome_yield_pool::instruction::InitializeConfig { keeper: *keeper, max_swap_loss_bps: loss_bps },
+            outcome_yield_pool::instruction::InitializeConfig {
+                resolver: *resolver,
+                keeper: *keeper,
+                max_swap_loss_bps: loss_bps,
+            },
         )
     }
 
     pub fn initialize_config(&mut self) {
         let admin = self.admin.insecure_clone();
-        let ix = Self::initialize_config_ix(&admin.pubkey(), &self.keeper.pubkey(), KEEPER_LOSS_BPS);
+        let ix = Self::initialize_config_ix(&admin.pubkey(), &admin.pubkey(), &self.keeper.pubkey(), KEEPER_LOSS_BPS);
         self.send_as(&admin, &[ix]).unwrap();
     }
 
@@ -1192,6 +1347,14 @@ impl Env {
                 allowed_market: Self::allowed_market_pda(market),
             },
             outcome_yield_pool::instruction::DisallowMarket {},
+        );
+        self.send_as(admin, &[ix])
+    }
+
+    pub fn set_resolver_as(&mut self, admin: &Keypair, resolver: &Pubkey) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::AdminOnly { admin: admin.pubkey(), config: Self::config_pda() },
+            outcome_yield_pool::instruction::SetResolver { new_resolver: *resolver },
         );
         self.send_as(admin, &[ix])
     }
@@ -1330,6 +1493,7 @@ impl Env {
             outcome_yield_pool::accounts::DepositOutcome {
                 depositor: *depositor,
                 pool: pool.pool,
+                market: pool.market.market,
                 outcome_mint: pool.outcome_mint(is_yes),
                 depositor_outcome: ata(depositor, &pool.outcome_mint(is_yes)),
                 pool_outcome: pool.pool_outcome(is_yes),
@@ -1462,6 +1626,57 @@ impl Env {
         }
     }
 
+    /* SETTLEMENT */
+
+    pub fn settle_ix(&self, pool: &Pool) -> Instruction {
+        pool_ix(
+            outcome_yield_pool::accounts::Settle { pool: pool.pool, market: pool.market.market },
+            outcome_yield_pool::instruction::Settle {},
+        )
+    }
+
+    pub fn settle_by_resolver_ix(&self, pool: &Pool, resolver: &Pubkey, yes_won: bool) -> Instruction {
+        pool_ix(
+            outcome_yield_pool::accounts::SettleByResolver {
+                resolver: *resolver,
+                config: Self::config_pda(),
+                pool: pool.pool,
+                market: pool.market.market,
+            },
+            outcome_yield_pool::instruction::SettleByResolver { yes_won },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn redeem_settled_ix(
+        &self,
+        pool: &Pool,
+        authority: &Pubkey,
+        owner: &Pubkey,
+        is_yes: bool,
+        shares: u64,
+        to: &Pubkey,
+    ) -> Instruction {
+        pool_ix(
+            outcome_yield_pool::accounts::RedeemSettled {
+                authority: *authority,
+                pool: pool.pool,
+                share_mint: pool.share_mint(is_yes),
+                owner_shares: ata(owner, &pool.share_mint(is_yes)),
+                outcome_mint: pool.outcome_mint(is_yes),
+                pool_outcome: pool.pool_outcome(is_yes),
+                recipient_outcome: ata(to, &pool.outcome_mint(is_yes)),
+                collateral_mint: CASH_MINT,
+                pool_cash: pool.pool_cash,
+                recipient_cash: ata(to, &CASH_MINT),
+                recipient_usdc: spl_ata(to, &USDC_MINT),
+                vanna: Self::vanna_metas(pool),
+                token_program: TOKEN_2022,
+            },
+            outcome_yield_pool::instruction::RedeemSettled { is_yes, shares },
+        )
+    }
+
     /* HIGH-LEVEL FLOWS */
 
     /// `user` deposits `amount` already-held outcome tokens, crediting `to`. Returns the shares minted to `to`.
@@ -1535,6 +1750,38 @@ impl Env {
     pub fn redeem(&mut self, pool: &Pool, user: &Keypair, is_yes: bool, shares: u64) -> u64 {
         let owner = user.pubkey();
         self.try_redeem_as(pool, user, &owner, is_yes, shares, &owner).unwrap()
+    }
+
+    pub fn settle(&mut self, pool: &Pool) -> TransactionResult {
+        let caller = self.user();
+        let ix = self.settle_ix(pool);
+        self.send_as(&caller, &[ix])
+    }
+
+    /// Returns `(outcome tokens, CASH, USDC)` received by `to`.
+    pub fn try_redeem_settled_as(
+        &mut self,
+        pool: &Pool,
+        authority: &Keypair,
+        owner: &Pubkey,
+        is_yes: bool,
+        shares: u64,
+        to: &Pubkey,
+    ) -> Result<(u64, u64, u64), FailedTransactionMetadata> {
+        let mut ixs = vec![self.create_ata_ix(to, &CASH_MINT), self.create_spl_ata_ix(to, &USDC_MINT)];
+        if self.account_exists(&pool.outcome_mint(is_yes)) {
+            ixs.push(self.create_ata_ix(to, &pool.outcome_mint(is_yes)));
+        }
+        let before = (self.outcome_of(pool, to, is_yes), self.cash_of(to), self.usdc_of(to));
+        ixs.push(self.redeem_settled_ix(pool, &authority.pubkey(), owner, is_yes, shares, to));
+        let admin = self.admin.insecure_clone();
+        self.send(&admin, &ixs, &[authority])?;
+        Ok((self.outcome_of(pool, to, is_yes) - before.0, self.cash_of(to) - before.1, self.usdc_of(to) - before.2))
+    }
+
+    pub fn redeem_settled(&mut self, pool: &Pool, user: &Keypair, is_yes: bool, shares: u64) -> (u64, u64, u64) {
+        let owner = user.pubkey();
+        self.try_redeem_settled_as(pool, user, &owner, is_yes, shares, &owner).unwrap()
     }
 }
 

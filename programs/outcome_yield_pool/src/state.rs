@@ -88,6 +88,8 @@ pub enum PoolError {
     Unauthorized,
     #[msg("Signer is not the proposed admin")]
     NotPendingAdmin,
+    #[msg("Signer is not the config resolver")]
+    NotResolver,
     #[msg("Account is not a prediCt Market")]
     NotPredictMarket,
     #[msg("Market collateral is not CASH")]
@@ -102,6 +104,18 @@ pub enum PoolError {
     ZeroAmount,
     #[msg("Deposit is too small to mint a share")]
     ZeroShares,
+    #[msg("Pool has already been settled")]
+    PoolSettled,
+    #[msg("Pool has not been settled yet")]
+    PoolNotSettled,
+    #[msg("Market has been resolved; settle the pool instead")]
+    MarketResolved,
+    #[msg("Market has not been resolved yet")]
+    MarketNotResolved,
+    #[msg("Market account still exists; settle from it instead")]
+    MarketStillOpen,
+    #[msg("Market resolved to a non-binary payout, which the pool does not support")]
+    UnsupportedOutcome,
     #[msg("Market's CASH vault belongs to a World Group; pass the Group")]
     MarketInGroup,
     #[msg("Group does not own the market's CASH vault")]
@@ -142,6 +156,11 @@ pub struct MarketDisallowed {
 pub struct SwapPolicySet {
     pub keeper: Pubkey,
     pub max_swap_loss_bps: u16,
+}
+
+#[event]
+pub struct ResolverSet {
+    pub resolver: Pubkey,
 }
 
 /// First step of an admin handover. `proposed` is `Pubkey::default()` when the admin withdrew an earlier proposal.
@@ -213,10 +232,34 @@ pub struct Redeem {
     pub cash_received: u64,
 }
 
+#[event]
+pub struct PoolSettled {
+    pub pool: Pubkey,
+    pub yes_won: bool,
+    /// True when the resolver settled a pool whose market account was already closed.
+    pub by_resolver: bool,
+}
+
+#[event]
+pub struct RedeemSettled {
+    pub pool: Pubkey,
+    pub is_yes: bool,
+    pub caller: Pubkey,
+    pub on_behalf: Pubkey,
+    pub shares: u64,
+    /// Outcome tokens paid out.
+    pub tokens_out: u64,
+    /// CASH paid out.
+    pub cash_out: u64,
+    /// USDC paid out.
+    pub usdc_out: u64,
+}
+
 /* ACCOUNTS */
 
 /// Program-wide configuration (`["config"]`). The admin only curates which World markets may get a pool and the swap
-/// policy; it has no control over any pool's funds.
+/// policy; it has no control over any pool's funds. The resolver can settle a pool only after World has closed the
+/// pool's market account.
 #[account]
 #[derive(InitSpace)]
 pub struct Config {
@@ -224,6 +267,7 @@ pub struct Config {
     /// The key `accept_admin` hands the config to; `Pubkey::default()` while no handover is open. Proposing a key
     /// rather than setting it means a typo cannot hand the config to a key nobody holds.
     pub pending_admin: Pubkey,
+    pub resolver: Pubkey,
     /// The only caller whose CASH -> USDC swaps may return less than par, by at most `max_swap_loss_bps`. Every
     /// other swap must be at par or better, so no caller can route pool funds through a venue it prices.
     pub keeper: Pubkey,
@@ -249,6 +293,14 @@ impl Config {
 pub struct AllowedMarket {
     pub market: Pubkey,
     pub bump: u8,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
+pub enum PoolStatus {
+    /// The market is live: deposits, merges and par redemptions via `split` are available.
+    Open,
+    /// The market resolved. Split and merge are gone, so shares redeem against the snapshot winner.
+    Settled { yes_won: bool },
 }
 
 /// What below-par merges have recently cost one pool, against `MERGE_LOSS_BUDGET_BPS`.
@@ -322,6 +374,7 @@ pub struct Pool {
     pub pool_no: Pubkey,
     pub pool_usdc: Pubkey,
     pub pool_vanna_shares: Pubkey,
+    pub status: PoolStatus,
     pub loss_budget: LossBudget,
     pub bump: u8,
 }
@@ -349,6 +402,10 @@ impl Pool {
         } else {
             self.pool_no
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.status == PoolStatus::Open
     }
 
     /// Signer seeds for the pool PDA. The caller keeps `bump` alive for as long as the seeds are used.

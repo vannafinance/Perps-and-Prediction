@@ -7,6 +7,9 @@
 //! swap it back into CASH and split it into fresh pairs. USDC counts at par with CASH, and every swap is checked
 //! against par.
 //!
+//! World closes a market after resolving it, and split/merge stop with it. So the pool has a settled phase: `settle`
+//! snapshots the winner, and `redeem_settled` pays winners in tokens, then CASH, then USDC.
+//!
 //! | Solidity                               | here                                                     |
 //! |----------------------------------------|----------------------------------------------------------|
 //! | `OutcomeYieldPool.sol`                 | `pool.rs`                                                |
@@ -39,8 +42,13 @@ pub mod outcome_yield_pool {
     /* FACTORY */
 
     /// Creates the config. Only the program's upgrade authority may call it, once.
-    pub fn initialize_config(ctx: Context<InitializeConfig>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
-        factory::initialize_config(ctx, keeper, max_swap_loss_bps)
+    pub fn initialize_config(
+        ctx: Context<InitializeConfig>,
+        resolver: Pubkey,
+        keeper: Pubkey,
+        max_swap_loss_bps: u16,
+    ) -> Result<()> {
+        factory::initialize_config(ctx, resolver, keeper, max_swap_loss_bps)
     }
 
     /// Proposes `new_admin`; the handover completes when that key calls `accept_admin`. `Pubkey::default()` withdraws
@@ -51,6 +59,11 @@ pub mod outcome_yield_pool {
 
     pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
         factory::accept_admin(ctx)
+    }
+
+    /// Sets who may settle a pool whose closed market can no longer be read.
+    pub fn set_resolver(ctx: Context<AdminOnly>, new_resolver: Pubkey) -> Result<()> {
+        factory::set_resolver(ctx, new_resolver)
     }
 
     /// Sets the keeper and how far below par its merges may swap, at most `MAX_SWAP_LOSS_BPS_CAP`.
@@ -94,5 +107,19 @@ pub mod outcome_yield_pool {
         swap_data: Vec<u8>,
     ) -> Result<()> {
         pool::redeem(ctx, is_yes, shares, swap_data)
+    }
+
+    /* RESOLUTION */
+
+    pub fn settle(ctx: Context<Settle>) -> Result<()> {
+        pool::settle(ctx)
+    }
+
+    pub fn settle_by_resolver(ctx: Context<SettleByResolver>, yes_won: bool) -> Result<()> {
+        pool::settle_by_resolver(ctx, yes_won)
+    }
+
+    pub fn redeem_settled(ctx: Context<RedeemSettled>, is_yes: bool, shares: u64) -> Result<()> {
+        pool::redeem_settled(ctx, is_yes, shares)
     }
 }

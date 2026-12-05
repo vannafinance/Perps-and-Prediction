@@ -17,6 +17,14 @@ pub const MARKET_COLLATERAL_OFFSET: usize = 40;
 pub const MARKET_YES_MINT_OFFSET: usize = 72;
 pub const MARKET_NO_MINT_OFFSET: usize = 104;
 pub const MARKET_CASH_VAULT_OFFSET: usize = 136;
+/// u64 slot at which `determine_outcome` ran; zero while the market is open.
+pub const MARKET_DETERMINED_SLOT_OFFSET: usize = 176;
+/// u16 outcome written by `determine_outcome`.
+pub const MARKET_OUTCOME_OFFSET: usize = 184;
+
+/// `determine_outcome` writes 10000 when YES wins and 0 when NO wins.
+pub const OUTCOME_YES: u16 = 10_000;
+pub const OUTCOME_NO: u16 = 0;
 
 pub const SPLIT_DISCRIMINATOR: [u8; 8] = [124, 189, 27, 43, 216, 40, 147, 66];
 pub const MERGE_DISCRIMINATOR: [u8; 8] = [148, 141, 236, 47, 174, 126, 69, 111];
@@ -62,6 +70,17 @@ pub fn read_market(market: &AccountInfo) -> Result<MarketView> {
     })
 }
 
+/// The written outcome, or `None` while the market is unresolved.
+pub fn read_outcome(market: &AccountInfo) -> Result<Option<u16>> {
+    let data = load_market_data(market)?;
+    let slot = &data[MARKET_DETERMINED_SLOT_OFFSET..MARKET_DETERMINED_SLOT_OFFSET + 8];
+    if u64::from_le_bytes(slot.try_into().unwrap()) == 0 {
+        return Ok(None);
+    }
+    let outcome = u16::from_le_bytes([data[MARKET_OUTCOME_OFFSET], data[MARKET_OUTCOME_OFFSET + 1]]);
+    Ok(Some(outcome))
+}
+
 /// Owner of a token account (the market CASH vault): the market itself, or the World Group it belongs to.
 pub fn token_account_owner(account: &AccountInfo) -> Result<Pubkey> {
     let data = account.try_borrow_data()?;
@@ -75,6 +94,11 @@ pub fn require_group(group: &AccountInfo) -> Result<()> {
     let data = group.try_borrow_data()?;
     require!(data.len() >= 8 && data[..8] == GROUP_DISCRIMINATOR, PoolError::NotPredictMarket);
     Ok(())
+}
+
+/// True once World's `close_market` has torn the account down.
+pub fn is_closed(market: &AccountInfo) -> bool {
+    market.lamports() == 0 || *market.owner != PREDICT_PROGRAM_ID || market.data_is_empty()
 }
 
 /// The 11-account roster shared by `split` and `merge`, with the pool PDA as the writable signer at index 0.

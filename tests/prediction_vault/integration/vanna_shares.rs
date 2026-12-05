@@ -12,6 +12,8 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 
 const DAY: i64 = 86_400;
+const NO: u16 = 0;
+
 /// What 9f6e95a's `ensure_idle_usdc` would have asked Vanna for, and what Vanna pays for it: the old sizing on the
 /// share mint's supply, priced the way `lender_redeem` prices it. Shown next to each real exit.
 fn old_sizing_pays(r: &vanna::ReserveState, gap: u64) -> u64 {
@@ -69,6 +71,18 @@ fn r2_04_an_exit_of_at_least_l_over_1000_is_paid_in_full() {
     println!("  sized on T: Alice paid {paid} YES of the {expected} her shares were worth");
     assert!(paid <= expected && expected - paid <= outcome_yield_pool::state::SWAP_DUST_UNITS, "{paid} of {expected}");
     assert_eq!(env.total_shares(&p, true), 0);
+
+    // Settled: Bob's NO wins and his whole payout is one USDC exit from Vanna.
+    let (mut env, p, _, _, bob, b) = funded();
+    env.determine_outcome(&p.market, NO).unwrap();
+    env.settle(&p).unwrap();
+    let r = env.reserve_state();
+    let owed = env.preview_redeem(&p, false, b);
+    let old = old_sizing_pays(&r, owed);
+    assert!(owed >= r.lender_total() / 1_000 && old < owed, "setup: a USDC leg the old sizing could not pay");
+    let (tokens, cash, usdc) = env.redeem_settled(&p, &bob, false, b);
+    println!("  Bob (NO won) owed {owed}, all from Vanna (sized on M it would be paid {old}): got {tokens} NO + {cash} CASH + {usdc} USDC");
+    assert_eq!((tokens, cash, usdc), (0, 0, owed));
 }
 
 #[test]
@@ -77,7 +91,7 @@ fn r2_04_burning_vanna_shares_outside_vanna_does_not_block_vault_exits() {
     let p = env.pool;
     let (alice, bob) = (env.user(), env.user());
     let a = env.deposit(&p, &alice, true, 1_000 * ONE);
-    env.deposit(&p, &bob, false, 1_000 * ONE);
+    let b = env.deposit(&p, &bob, false, 1_000 * ONE);
 
     // A third party: 10 USDC supplied, every share SPL-burned (about the audit's $10 freeze).
     let attacker = env.user();
@@ -102,4 +116,20 @@ fn r2_04_burning_vanna_shares_outside_vanna_does_not_block_vault_exits() {
         println!("  Alice redeems {shares} shares: shortfall {gap}, paid {paid} of {expected}");
         assert!(gap > 0 && paid <= expected && expected - paid <= outcome_yield_pool::state::SWAP_DUST_UNITS);
     }
+
+    // More burned while Bob waits for settlement: the winner's USDC leg is still paid in full.
+    supply_and_burn(&mut env, &attacker, 1_000 * ONE);
+    env.determine_outcome(&p.market, NO).unwrap();
+    env.settle(&p).unwrap();
+    let r = env.reserve_state();
+    let owed = env.preview_redeem(&p, false, b);
+    let (tokens, cash, usdc) = env.redeem_settled(&p, &bob, false, b);
+    println!(
+        "  after {} more burned shares (T - M = {}): Bob paid {tokens} NO + {cash} CASH + {usdc} USDC of {owed}",
+        r.unowned_shares() - 1_000 - burned,
+        r.unowned_shares()
+    );
+    assert_eq!(tokens + cash + usdc, owed);
+    assert!(usdc > 0, "the winner's leg came out of Vanna");
+    assert!(env.vanna_value(&p) <= 2, "the pool left only rounding dust in Vanna: {}", env.vanna_value(&p));
 }

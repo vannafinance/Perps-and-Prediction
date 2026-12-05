@@ -2,7 +2,7 @@
  * The Prediction Earn Vault (`outcome_yield_pool`) deploy: the counterpart of the Solidity pool's `script/Deploy.s.sol`.
  *
  * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here `run()` makes the chain match
- * `config/prediction-vault.json` in three phases: the vault's config (admin, keeper and swap policy), the
+ * `config/prediction-vault.json` in three phases: the vault's config (admin, resolver, keeper and swap policy), the
  * World markets it accepts, and one pool per market over Vanna's USDC reserve, where every pool lends. Like
  * `npm run deploy`, each step is planned only when the chain differs from the config, so re-running is safe.
  *
@@ -54,8 +54,9 @@ const MARKET_DETERMINED_SLOT_OFFSET = 176;
 
 /* CONFIG FILE */
 
-/** `config/prediction-vault.json`. `keeper` takes a public key, or "admin" for the signing admin. */
+/** `config/prediction-vault.json`. `resolver` and `keeper` take a public key, or "admin" for the signing admin. */
 export interface VaultConfig {
+  resolver: string;
   keeper: string;
   maxSwapLossBps: number;
   markets: Record<string, { market: string; title?: string }>;
@@ -74,7 +75,7 @@ export function checkVaultConfig(cfg: VaultConfig): void {
   if (!Number.isInteger(bps) || bps < 0 || bps > MAX_SWAP_LOSS_BPS_CAP) {
     throw new Error(`maxSwapLossBps must be an integer from 0 to ${MAX_SWAP_LOSS_BPS_CAP}; got ${bps}`);
   }
-  if (cfg.keeper !== "admin") new PublicKey(cfg.keeper);
+  for (const key of [cfg.resolver, cfg.keeper]) if (key !== "admin") new PublicKey(key);
   const seen = new Set<string>();
   for (const [name, { market }] of Object.entries(cfg.markets)) {
     const address = new PublicKey(market).toBase58();
@@ -192,9 +193,10 @@ export function poolAccounts(program: PublicKey, market: PublicKey, view: Market
 
 /* PHASES */
 
-/** `initialize_config` on a fresh program, else `set_swap_policy` when the config changed it. */
+/** `initialize_config` on a fresh program, else `set_resolver` / `set_swap_policy` for what the config changed. */
 async function configSteps(ctx: VaultCtx): Promise<Step[]> {
   const program = vaultId(ctx);
+  const resolver = keyOf(ctx, ctx.cfg.resolver);
   const keeper = keyOf(ctx, ctx.cfg.keeper);
   const bps = ctx.cfg.maxSwapLossBps;
   const config = configPda(program);
@@ -206,13 +208,17 @@ async function configSteps(ctx: VaultCtx): Promise<Step[]> {
       throw new Error(`initialize_config must be signed by the vault's upgrade authority (${authority?.toBase58() ?? "none: the program is immutable"}), not ${ctx.admin.toBase58()}`);
     }
     const ix = await ctx.vault.methods
-      .initializeConfig(keeper, bps)
+      .initializeConfig(resolver, keeper, bps)
       .accountsPartial({ admin: ctx.admin, config, program, programData: programDataPda(program), systemProgram: SystemProgram.programId })
       .instruction();
-    return [{ what: `initialize the vault: admin ${ctx.admin.toBase58()}, keeper ${keeper.toBase58()}, max swap loss ${bps} bp`, ixs: [ix] }];
+    return [{ what: `initialize the vault: admin ${ctx.admin.toBase58()}, resolver ${resolver.toBase58()}, keeper ${keeper.toBase58()}, max swap loss ${bps} bp`, ixs: [ix] }];
   }
   if (!live.admin.equals(ctx.admin)) throw new Error(`the vault's admin is ${live.admin.toBase58()}; sign with it (--keypair) or build for it (--admin)`);
   const steps: Step[] = [];
+  if (!live.resolver.equals(resolver)) {
+    const ix = await ctx.vault.methods.setResolver(resolver).accountsPartial({ admin: ctx.admin, config }).instruction();
+    steps.push({ what: `set the resolver: ${live.resolver.toBase58()} -> ${resolver.toBase58()}`, ixs: [ix] });
+  }
   if (!live.keeper.equals(keeper) || live.maxSwapLossBps !== bps) {
     const ix = await ctx.vault.methods.setSwapPolicy(keeper, bps).accountsPartial({ admin: ctx.admin, config }).instruction();
     steps.push({ what: `set the swap policy: keeper ${keeper.toBase58()}, max swap loss ${live.maxSwapLossBps} -> ${bps} bp`, ixs: [ix] });
@@ -351,7 +357,7 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
     return;
   }
   const pending = config.pendingAdmin.equals(PublicKey.default) ? "" : `  (handover proposed to ${config.pendingAdmin.toBase58()})`;
-  console.log(`config   admin ${config.admin.toBase58()}${pending}  keeper ${config.keeper.toBase58()}  max swap loss ${config.maxSwapLossBps} bp`);
+  console.log(`config   admin ${config.admin.toBase58()}${pending}  resolver ${config.resolver.toBase58()}  keeper ${config.keeper.toBase58()}  max swap loss ${config.maxSwapLossBps} bp`);
   const now = await chainTime(ctx.conn);
   for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
     const market = new PublicKey(spec.market);
@@ -361,6 +367,7 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
       console.log(`${name.padEnd(16)} ${allowed ? "allowed" : "not allowed"}, no pool`);
       continue;
     }
+    const status = Object.keys(pool.status)[0] + (pool.status.settled ? ` (${pool.status.settled.yesWon ? "YES" : "NO"} won)` : "");
     const [usdc, shares, yes, no, outcome, vannaShare, yesShares, noShares] = await Promise.all([
       rawBalance(ctx.conn, pool.poolUsdc),
       rawBalance(ctx.conn, pool.poolVannaShares),
@@ -373,7 +380,7 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
     ]);
     const budgetBps = Number(lossBudgetUsedAt(pool.lossBudget, now)) / 1e5;
     console.log(
-      `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market, usdcReserve()).toBase58()}: ` +
+      `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market, usdcReserve()).toBase58()} ${status}: ` +
         `idle USDC ${units(usdc, 6)}, Vanna USDC shares ${units(shares, vannaShare?.decimals)}, ` +
         `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
         `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}, ` +

@@ -30,6 +30,7 @@ fn create_pool_records_market_and_vanna_identity() {
     assert_eq!(s.pool_cash, p.pool_cash);
     assert_eq!(s.pool_usdc, p.pool_usdc);
     assert_eq!(s.pool_vanna_shares, p.pool_vanna_shares);
+    assert_eq!(s.status, PoolStatus::Open);
 }
 
 #[test]
@@ -193,10 +194,18 @@ fn only_the_proposed_key_can_accept_the_admin_role_and_only_once() {
 }
 
 #[test]
+fn only_admin_can_change_the_resolver() {
+    let mut env = Env::new();
+    let stranger = env.user();
+    let key = stranger.pubkey();
+    assert_pool_err(env.set_resolver_as(&stranger, &key), PoolError::Unauthorized);
+}
+
+#[test]
 fn config_can_only_be_initialized_once() {
     let mut env = Env::new();
     let admin = env.admin.insecure_clone();
-    let ix = Env::initialize_config_ix(&admin.pubkey(), &admin.pubkey(), 0);
+    let ix = Env::initialize_config_ix(&admin.pubkey(), &admin.pubkey(), &admin.pubkey(), 0);
     assert_fails(env.send_as(&admin, &[ix]));
 }
 
@@ -207,7 +216,7 @@ fn only_the_upgrade_authority_can_initialize_the_config() {
     let mut env = Env::bare();
     let squatter = env.user();
     let k = squatter.pubkey();
-    let ix = Env::initialize_config_ix(&k, &k, 0);
+    let ix = Env::initialize_config_ix(&k, &k, &k, 0);
     assert_pool_err(env.send_as(&squatter, &[ix]), PoolError::Unauthorized);
 
     env.initialize_config();
@@ -228,9 +237,9 @@ fn swap_loss_allowance_is_capped_at_initialization() {
     let mut env = Env::bare();
     let admin = env.admin.insecure_clone();
     let a = admin.pubkey();
-    let ix = Env::initialize_config_ix(&a, &a, MAX_SWAP_LOSS_BPS_CAP + 1);
+    let ix = Env::initialize_config_ix(&a, &a, &a, MAX_SWAP_LOSS_BPS_CAP + 1);
     assert_pool_err(env.send_as(&admin, &[ix]), PoolError::InvalidSwapPolicy);
-    let ix = Env::initialize_config_ix(&a, &a, MAX_SWAP_LOSS_BPS_CAP);
+    let ix = Env::initialize_config_ix(&a, &a, &a, MAX_SWAP_LOSS_BPS_CAP);
     env.send_as(&admin, &[ix]).unwrap();
 }
 

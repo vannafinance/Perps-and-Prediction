@@ -8,11 +8,15 @@ use std::collections::HashSet;
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
-use outcome_yield_pool::state::USDC_MINT;
+use outcome_yield_pool::state::PoolError;
+use outcome_yield_pool::state::{CASH_MINT, USDC_MINT};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
 const DAY: i64 = 86_400;
+const YES: u16 = 10_000;
+const NO: u16 = 0;
+
 /// All three live markets allowlisted, each with its pool. `pools[0]` is the env's default pool.
 fn three_pools() -> (Env, [Pool; 3]) {
     let mut env = Env::new();
@@ -265,6 +269,121 @@ fn the_same_user_in_three_pools_holds_three_separate_positions() {
 }
 
 #[test]
+fn one_market_resolving_leaves_the_others_untouched() {
+    let (mut env, pools) = three_pools();
+    let mut holders = Vec::new();
+    for (p, (yes, no)) in pools.iter().zip([(100, 60), (50, 50), (20, 90)]) {
+        holders.push(fund(&mut env, p, &[yes], &[no]));
+    }
+    env.earn(8_000 * ONE, 30 * DAY);
+    let others = |env: &Env| -> Vec<(u64, u64, u64)> {
+        pools[1..].iter().map(|p| (env.vanna_shares(p), env.dangling(p, true), env.dangling(p, false))).collect()
+    };
+    let before = others(&env);
+
+    // Market A resolves YES and its winners take their USDC out of the shared reserve. Alice holds A tokens from
+    // before, to try depositing afterwards.
+    let a = pools[0];
+    let alice = env.user();
+    env.mint_outcome_tokens(&alice, &a.market, ONE);
+    env.determine_outcome(&a.market, YES).unwrap();
+    env.settle(&a).unwrap();
+    for h in &holders[0] {
+        let (tokens, cash, usdc) = env.redeem_settled(&a, &h.user, h.is_yes, h.shares);
+        if h.is_yes {
+            assert!(tokens + usdc > h.deposited - h.deposited * KEEPER_LOSS_BPS as u64 / 10_000);
+        } else {
+            assert_eq!((cash, usdc), (0, 0), "the losing side is owed nothing of the reserve");
+        }
+    }
+    assert_eq!(others(&env), before, "B and C kept every share and token");
+
+    // B and C carry on as open markets.
+    for (p, hs) in pools[1..].iter().zip(&holders[1..]) {
+        assert_eq!(env.pool_state(p).status, PoolStatus::Open);
+        fund(&mut env, p, &[5], &[5]);
+        let h = &hs[0];
+        let owner = h.user.pubkey();
+        env.try_redeem_as(p, &h.user, &owner, h.is_yes, h.shares, &owner).unwrap();
+    }
+    assert_pool_err(env.try_deposit_as(&a, &alice, false, ONE, &alice.pubkey()), PoolError::PoolSettled);
+}
+
+#[test]
+fn full_lifecycle_three_markets_three_outcomes_everyone_exits() {
+    let (mut env, pools) = three_pools();
+    let [a, b, c] = pools;
+    let mut holders = vec![
+        fund(&mut env, &a, &[70, 30], &[50, 40]),
+        fund(&mut env, &b, &[120], &[20, 60, 15]),
+        fund(&mut env, &c, &[10, 10], &[200]),
+    ];
+    let seed = seed_shares(&env, &pools);
+
+    // Interest, then some coming and going while the markets are open.
+    env.earn(6_000 * ONE, 20 * DAY);
+    {
+        let h = &mut holders[0][0];
+        let owner = h.user.pubkey();
+        let half = h.shares / 2;
+        env.try_redeem_as(&a, &h.user, &owner, true, half, &owner).unwrap();
+        h.shares -= half;
+    }
+    {
+        let h = &mut holders[1][2];
+        let owner = h.user.pubkey();
+        env.try_redeem_as(&b, &h.user, &owner, false, h.shares, &owner).unwrap();
+        h.shares = 0;
+    }
+    holders[2].extend(fund(&mut env, &c, &[50], &[]));
+    env.warp(25 * DAY);
+    env.repay_all();
+
+    // A: YES wins. B: NO wins, and World pays the pool for its winning tokens before anyone redeems. C: YES wins, and
+    // World winds down and closes the market before anyone settles, so the resolver does.
+    env.determine_outcome(&a.market, YES).unwrap();
+    env.settle(&a).unwrap();
+    env.determine_outcome(&b.market, NO).unwrap();
+    if env.balance(&b.pool_no) > 0 {
+        env.redeem_for_user(&b.market, &b.market.no_mint, &b.pool).unwrap();
+    }
+    env.settle(&b).unwrap();
+    env.determine_outcome(&c.market, YES).unwrap();
+    let c_wallets: Vec<Pubkey> = holders[2].iter().map(|h| h.user.pubkey()).chain([c.pool]).collect();
+    env.wind_down(&c.market, true, &c_wallets);
+    env.close_market(&c.market).unwrap();
+    let admin = env.admin.insecure_clone();
+    let ix = env.settle_by_resolver_ix(&c, &admin.pubkey(), true);
+    env.send_as(&admin, &[ix]).unwrap();
+
+    for ((p, hs), yes_won) in pools.iter().zip(&holders).zip([true, false, true]) {
+        let owed = env.total_assets(p, yes_won) + env.balance(&p.pool_cash);
+        let mut paid = 0;
+        for h in hs.iter().filter(|h| h.shares > 0) {
+            let (tokens, cash, usdc) = env.redeem_settled(p, &h.user, h.is_yes, h.shares);
+            if h.is_yes == yes_won {
+                paid += tokens + cash + usdc;
+            } else {
+                assert_eq!((cash, usdc), (0, 0), "{}: a loser was paid", p.market.title);
+            }
+        }
+        // Winners took the whole winning side, less a unit of rounding per holder.
+        assert!(paid <= owed && owed - paid <= hs.len() as u64 + 2, "{}: paid {paid} of {owed}", p.market.title);
+        assert_eq!(env.total_shares(p, true) + env.total_shares(p, false), 0, "{}", p.market.title);
+        assert!(env.vanna_value(p) <= 3 && env.balance(&p.pool_usdc) <= 3, "{} kept more than dust", p.market.title);
+    }
+
+    // With every pool out, the seed lender still redeems exactly its own share of the reserve. The rest belongs to the
+    // 1,000 shares Vanna locked at the first supply, which no lender can redeem.
+    let r = env.reserve_state();
+    let seed_value = r.value_of(seed);
+    let locked_value = r.value_of(r.unowned_shares());
+    let pools_left: u64 = pools.iter().map(|p| env.vanna_value(p)).sum();
+    assert!(r.lender_total() - seed_value - locked_value - pools_left <= 4, "the reserve owes someone unaccounted");
+    assert!(r.vault_balance >= r.accounted_liquidity);
+}
+
+#[test]
 fn cross_pool_substitution_is_rejected_in_every_instruction() {
     let (mut env, pools) = three_pools();
     let [a, b, _] = pools;
@@ -279,8 +398,12 @@ fn cross_pool_substitution_is_rejected_in_every_instruction() {
     let carol = env.user();
     env.mint_outcome_tokens(&carol, &a.market, ONE);
     env.ensure_ata(&carol.pubkey(), &a.yes_share_mint);
-    for (from, to) in [(a.pool_yes, b.pool_yes), (a.pool_usdc, b.pool_usdc), (a.pool_vanna_shares, b.pool_vanna_shares)]
-    {
+    for (from, to) in [
+        (a.pool_yes, b.pool_yes),
+        (a.market.market, b.market.market),
+        (a.pool_usdc, b.pool_usdc),
+        (a.pool_vanna_shares, b.pool_vanna_shares),
+    ] {
         let ix = env.deposit_ix(&a, &carol.pubkey(), true, ONE, &carol.pubkey());
         assert_fails(env.send_as(&carol, &[swap_account(ix, &from, &to)]));
     }
@@ -316,9 +439,27 @@ fn cross_pool_substitution_is_rejected_in_every_instruction() {
         assert_fails(env.send_as(&yes.user, &[swap_account(ix, &from, &to)]));
     }
 
-    assert_eq!(b.token_accounts().iter().map(|k| env.balance(k)).collect::<Vec<_>>(), b_before);
+    // redeem_settled
+    for p in [&a, &b] {
+        env.determine_outcome(&p.market, YES).unwrap();
+        env.settle(p).unwrap();
+    }
+    let b_settled: Vec<u64> = b.token_accounts().iter().map(|k| env.balance(k)).collect();
+    env.ensure_spl_ata(&owner, &USDC_MINT);
+    env.ensure_ata(&owner, &CASH_MINT);
+    for (from, to) in [
+        (a.pool_yes, b.pool_yes),
+        (a.pool_cash, b.pool_cash),
+        (a.pool_usdc, b.pool_usdc),
+        (a.pool_vanna_shares, b.pool_vanna_shares),
+    ] {
+        let ix = env.redeem_settled_ix(&a, &owner, &owner, true, yes.shares, &owner);
+        assert_fails(env.send_as(&yes.user, &[swap_account(ix, &from, &to)]));
+    }
+    assert_eq!(b.token_accounts().iter().map(|k| env.balance(k)).collect::<Vec<_>>(), b_settled);
+    assert_eq!(b_before.len(), b_settled.len());
 
-    // And the honest call still goes through.
-    let tokens = env.redeem(&a, &yes.user, true, yes.shares);
-    assert!(tokens >= yes.deposited - yes.deposited * KEEPER_LOSS_BPS as u64 / 10_000);
+    // And the honest calls still go through.
+    let (tokens, _, usdc) = env.redeem_settled(&a, &yes.user, true, yes.shares);
+    assert!(tokens + usdc >= yes.deposited - yes.deposited * KEEPER_LOSS_BPS as u64 / 10_000);
 }

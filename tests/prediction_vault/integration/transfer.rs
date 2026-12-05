@@ -5,6 +5,7 @@
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
+use outcome_yield_pool::interface::predict::OUTCOME_YES;
 use outcome_yield_pool::state::SWAP_DUST_UNITS;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
@@ -172,4 +173,21 @@ fn a_transfer_is_never_worse_than_redeeming_and_depositing_again() {
     assert!(round_trip_shares <= shares);
     assert!(round_trip <= transferred, "round trip {round_trip} > transfer {transferred}");
     assert!(transferred - round_trip <= amount / 1_000, "the round trip cost {} on {amount}", transferred - round_trip);
+}
+
+#[test]
+fn shares_transferred_after_settlement_redeem_against_the_winner() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let (alice, bob, carol) = (env.user(), env.user(), env.user());
+    let shares = env.deposit(&p, &alice, true, 10 * ONE);
+    env.deposit(&p, &carol, false, 10 * ONE);
+    env.determine_outcome(&p.market, OUTCOME_YES).unwrap();
+    env.settle(&p).unwrap();
+
+    env.transfer(&alice, &p.yes_share_mint, &bob.pubkey(), shares).unwrap();
+    let (tokens, cash, usdc) = env.redeem_settled(&p, &bob, true, shares);
+    assert!(tokens + cash + usdc + SWAP_DUST_UNITS >= 10 * ONE - ONE / 100, "{tokens} + {cash} + {usdc}");
+    let owner = alice.pubkey();
+    assert_fails(env.try_redeem_settled_as(&p, &alice, &owner, true, 1, &owner));
 }

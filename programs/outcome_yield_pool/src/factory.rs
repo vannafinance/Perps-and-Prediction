@@ -1,10 +1,11 @@
 //! The factory: the program's config, its admin, the World markets it accepts, and `create_pool`, which deploys one
 //! pool per market over Vanna's USDC reserve. The counterpart of the Solidity `OutcomeYieldPoolFactory`.
 //!
-//! The Solidity factory is permissionless and has no admin: its yield vault takes the collateral as is. Here the config
-//! adds two roles, each for a World- or Jupiter-specific need, and neither can move a pool's funds: the admin curates
-//! which markets may get a pool and the swap policy, and the keeper may merge slightly below par within each pool's
-//! loss budget.
+//! The Solidity factory is permissionless and has no admin: ConditionalTokens keeps a condition's outcome on chain for
+//! good, and its yield vault takes the collateral as is. Here the config adds three roles, each for one World- or
+//! Jupiter-specific need, and none of them can move a pool's funds: the admin curates which markets may get a pool and
+//! the swap policy, the keeper may merge slightly below par within each pool's loss budget, and the resolver settles a
+//! pool whose market World closed before anyone settled it.
 
 use crate::interface::{predict, vanna};
 use crate::program::OutcomeYieldPool;
@@ -32,15 +33,22 @@ pub struct InitializeConfig<'info> {
 
 /// Only the program's upgrade authority can bootstrap the admin. A deployed program is not invocable until the next
 /// slot, so without this check anyone watching the deployment could claim the config first.
-pub fn initialize_config(ctx: Context<InitializeConfig>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
+pub fn initialize_config(
+    ctx: Context<InitializeConfig>,
+    resolver: Pubkey,
+    keeper: Pubkey,
+    max_swap_loss_bps: u16,
+) -> Result<()> {
     require!(max_swap_loss_bps <= MAX_SWAP_LOSS_BPS_CAP, PoolError::InvalidSwapPolicy);
     ctx.accounts.config.set_inner(Config {
         admin: ctx.accounts.admin.key(),
         pending_admin: Pubkey::default(),
+        resolver,
         keeper,
         max_swap_loss_bps,
         bump: ctx.bumps.config,
     });
+    emit!(ResolverSet { resolver });
     emit!(SwapPolicySet { keeper, max_swap_loss_bps });
     Ok(())
 }
@@ -80,6 +88,12 @@ pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
     config.admin = ctx.accounts.new_admin.key();
     config.pending_admin = Pubkey::default();
     emit!(AdminAccepted { previous, admin: config.admin });
+    Ok(())
+}
+
+pub fn set_resolver(ctx: Context<AdminOnly>, new_resolver: Pubkey) -> Result<()> {
+    ctx.accounts.config.resolver = new_resolver;
+    emit!(ResolverSet { resolver: new_resolver });
     Ok(())
 }
 
@@ -281,6 +295,7 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         pool_no: a.pool_no.key(),
         pool_usdc: a.pool_usdc.key(),
         pool_vanna_shares: a.pool_vanna_shares.key(),
+        status: PoolStatus::Open,
         loss_budget: LossBudget::default(),
         bump: ctx.bumps.pool,
     };

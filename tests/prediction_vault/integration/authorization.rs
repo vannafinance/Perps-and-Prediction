@@ -181,3 +181,23 @@ fn an_allowance_does_not_cross_pools() {
     assert_fails(env.try_redeem_as(&b, &bob, &owner, true, b_shares, &to));
     assert_eq!(env.shares_of(&b, &owner, true), b_shares);
 }
+
+#[test]
+fn settled_redemptions_follow_the_same_rules() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let (alice, bob, mallory, carol) = (env.user(), env.user(), env.user(), env.user());
+    let shares = env.deposit(&p, &alice, true, 6 * ONE);
+    env.deposit(&p, &carol, false, 6 * ONE);
+    env.determine_outcome(&p.market, outcome_yield_pool::interface::predict::OUTCOME_YES).unwrap();
+    env.settle(&p).unwrap();
+
+    let owner = alice.pubkey();
+    let thief = mallory.pubkey();
+    assert_fails(env.try_redeem_settled_as(&p, &mallory, &owner, true, shares, &thief));
+    env.approve(&alice, &p.yes_share_mint, &bob.pubkey(), shares / 2).unwrap();
+    let to = bob.pubkey();
+    env.try_redeem_settled_as(&p, &bob, &owner, true, shares / 2, &to).unwrap();
+    assert_fails(env.try_redeem_settled_as(&p, &bob, &owner, true, 1, &to));
+    assert_eq!(env.shares_of(&p, &owner, true), shares - shares / 2);
+}

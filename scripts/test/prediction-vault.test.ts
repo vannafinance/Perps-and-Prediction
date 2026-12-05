@@ -109,6 +109,7 @@ test("the vault deploys from config/prediction-vault.json, every pool lends in V
 
   const config: any = await (vault.vault.account as any).config.fetch(configPda(program));
   assert.ok(config.admin.equals(admin.publicKey));
+  assert.ok(config.resolver.equals(admin.publicKey), "resolver \"admin\" is the signing admin");
   assert.ok(config.keeper.equals(admin.publicKey), "keeper \"admin\" is the signing admin");
   assert.equal(config.maxSwapLossBps, vaultCfg.maxSwapLossBps);
   assert.ok(config.pendingAdmin.equals(PublicKey.default), "no admin handover is open");
@@ -133,6 +134,7 @@ test("the vault deploys from config/prediction-vault.json, every pool lends in V
       assert.ok(await chain.conn.getAccountInfo(a[key]), `${name} ${key} exists`);
     }
     assert.ok(a.poolCash.equals(getAssociatedTokenAddressSync(CASH_MINT, a.pool, true, TOKEN_2022_PROGRAM_ID)), `${name} CASH account`);
+    assert.deepEqual(Object.keys(pool.status), ["open"]);
     assert.equal(lossBudgetUsedAt(pool.lossBudget, 0n), 0n, `${name} starts with its whole loss budget`);
     assert.equal(pool.lossBudget.totalLoss.toString(), "0");
   }
