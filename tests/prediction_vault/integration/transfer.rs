@@ -5,6 +5,7 @@
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
+use outcome_yield_pool::state::SWAP_DUST_UNITS;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use spl_token_2022_interface::instruction as token_ix;
@@ -126,7 +127,7 @@ fn the_recipient_redeems_the_full_deposit() {
     assert_eq!(env.outcome_of(&p, &bob.pubkey(), true), amount);
 }
 
-/// Alice holds YES shares of a fully invested position (Carol's NO matched it, the keeper merged it).
+/// Alice holds YES shares of a fully invested position (Carol's NO matched it, the keeper merged and swapped it).
 fn invested_position(amount: u64) -> (Env, Pool, Keypair, Keypair, u64) {
     let mut env = Env::new();
     let p = env.pool;
@@ -149,13 +150,14 @@ fn the_recipient_exits_exactly_as_the_sender_would_have() {
     let by_recipient = b.redeem(&p, &bob, true, shares);
 
     assert_eq!(by_recipient, by_sender);
-    assert_eq!(by_sender, amount, "a fully merged position exits at par");
+    assert!(by_sender + SWAP_DUST_UNITS >= amount - amount / 1_000, "{by_sender} for {amount}");
 }
 
 #[test]
 fn a_transfer_is_never_worse_than_redeeming_and_depositing_again() {
-    // Solidity: `testTransferMatchesRedeemThenDeposit`. The redemption splits the pool's CASH at par and the deposit
-    // prices at par, so the two paths are identical, as there.
+    // Solidity: `testTransferMatchesRedeemThenDeposit`. There the two paths are identical at par. Here the redemption
+    // swaps USDC back into CASH and the merge after the deposit swaps it out again, each within its par check, so the
+    // round trip can only cost the recipient; the transfer costs nothing.
     let amount = 25 * ONE;
     let (mut a, p, alice, bob, shares) = invested_position(amount);
     a.transfer(&alice, &p.yes_share_mint, &bob.pubkey(), shares).unwrap();
@@ -167,6 +169,7 @@ fn a_transfer_is_never_worse_than_redeeming_and_depositing_again() {
     let round_trip_shares = b.try_deposit_as(&p, &bob, true, tokens, &to).unwrap();
     let round_trip = b.redeem(&p, &bob, true, round_trip_shares);
 
-    assert_eq!(round_trip_shares, shares);
-    assert_eq!(round_trip, transferred);
+    assert!(round_trip_shares <= shares);
+    assert!(round_trip <= transferred, "round trip {round_trip} > transfer {transferred}");
+    assert!(transferred - round_trip <= amount / 1_000, "the round trip cost {} on {amount}", transferred - round_trip);
 }

@@ -2,16 +2,16 @@
  * The Prediction Earn Vault (`outcome_yield_pool`) deploy: the counterpart of the Solidity pool's `script/Deploy.s.sol`.
  *
  * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here `run()` makes the chain match
- * `config/prediction-vault.json` in three phases: the vault's config (its admin), the World markets it accepts,
- * and one pool per market. Like `npm run deploy`, each step is planned only when the chain differs from the config, so
- * re-running is safe.
+ * `config/prediction-vault.json` in three phases: the vault's config (admin, keeper and swap policy), the World
+ * markets it accepts, and one pool per market. Like `npm run deploy`, each step is planned only when the chain differs
+ * from the config, so re-running is safe.
  *
  * Every program constant (ids, mints, seeds, bounds) is read from the vault's IDL (`#[constant]` in `state.rs`), so
  * nothing here restates a value the program defines.
  */
 import * as anchor from "@coral-xyz/anchor";
-import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { agentAs, loadIdl, REPO_DIR, SCRIPTS_DIR } from "../lib/chain";
@@ -36,6 +36,11 @@ const vaultSeed = (name: string) => Buffer.from(JSON.parse(vaultConstant(name)) 
 
 export const PREDICT_PROGRAM_ID = vaultKey("PREDICT_PROGRAM_ID");
 export const CASH_MINT = vaultKey("CASH_MINT");
+export const USDC_MINT = vaultKey("USDC_MINT");
+export const MAX_SWAP_LOSS_BPS_CAP = Number(vaultConstant("MAX_SWAP_LOSS_BPS_CAP"));
+/** The loss budget's size, in parts per billion of a pool, and the window it refills over. */
+export const MERGE_LOSS_BUDGET_PPB = BigInt(vaultConstant("MERGE_LOSS_BUDGET_BPS")) * (BigInt(vaultConstant("LOSS_PPB")) / BigInt(vaultConstant("BASIS_POINTS")));
+export const MERGE_LOSS_WINDOW_SECS = BigInt(vaultConstant("MERGE_LOSS_WINDOW_SECS"));
 
 // prediCt's Market layout (`interface/predict.rs`). Byte offsets are usize there, which the IDL cannot carry.
 const MARKET_DISCRIMINATOR = Buffer.from([0xdb, 0xbe, 0xd5, 0x37, 0x00, 0xe3, 0xc6, 0x9a]);
@@ -47,8 +52,10 @@ const MARKET_DETERMINED_SLOT_OFFSET = 176;
 
 /* CONFIG FILE */
 
-/** `config/prediction-vault.json`: the World markets that get a pool. */
+/** `config/prediction-vault.json`. `keeper` takes a public key, or "admin" for the signing admin. */
 export interface VaultConfig {
+  keeper: string;
+  maxSwapLossBps: number;
   markets: Record<string, { market: string; title?: string }>;
 }
 
@@ -59,8 +66,13 @@ export function loadVaultConfig(file?: string): VaultConfig {
   return cfg;
 }
 
-/** Checked before anything reaches a network: every market is a key, listed once. */
+/** The bounds the program enforces, checked before anything reaches a network. */
 export function checkVaultConfig(cfg: VaultConfig): void {
+  const bps = cfg.maxSwapLossBps;
+  if (!Number.isInteger(bps) || bps < 0 || bps > MAX_SWAP_LOSS_BPS_CAP) {
+    throw new Error(`maxSwapLossBps must be an integer from 0 to ${MAX_SWAP_LOSS_BPS_CAP}; got ${bps}`);
+  }
+  if (cfg.keeper !== "admin") new PublicKey(cfg.keeper);
   const seen = new Set<string>();
   for (const [name, { market }] of Object.entries(cfg.markets)) {
     const address = new PublicKey(market).toBase58();
@@ -94,6 +106,9 @@ export const poolPda = (program: PublicKey, market: PublicKey) => pda(program, v
 export const yesSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("YES_SHARES_SEED"), pool.toBuffer());
 export const noSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("NO_SHARES_SEED"), pool.toBuffer());
 export const programDataPda = (program: PublicKey) => pda(LOADER, program.toBuffer());
+
+/** The key a config entry names: "admin" is the signing admin. */
+export const keyOf = (ctx: VaultCtx, value: string) => (value === "admin" ? ctx.admin : new PublicKey(value));
 
 export interface MarketView {
   collateralMint: PublicKey;
@@ -161,14 +176,17 @@ export function poolAccounts(program: PublicKey, market: PublicKey, view: Market
     poolCash: ata(CASH_MINT, TOKEN_2022_PROGRAM_ID),
     poolYes: ata(view.yesMint, TOKEN_2022_PROGRAM_ID),
     poolNo: ata(view.noMint, TOKEN_2022_PROGRAM_ID),
+    poolUsdc: ata(USDC_MINT, TOKEN_PROGRAM_ID),
   };
 }
 
 /* PHASES */
 
-/** `initialize_config` on a fresh program. */
+/** `initialize_config` on a fresh program, else `set_swap_policy` when the config changed it. */
 async function configSteps(ctx: VaultCtx): Promise<Step[]> {
   const program = vaultId(ctx);
+  const keeper = keyOf(ctx, ctx.cfg.keeper);
+  const bps = ctx.cfg.maxSwapLossBps;
   const config = configPda(program);
   const live = await fetchVault(ctx, "config", config);
   if (!live) {
@@ -178,13 +196,18 @@ async function configSteps(ctx: VaultCtx): Promise<Step[]> {
       throw new Error(`initialize_config must be signed by the vault's upgrade authority (${authority?.toBase58() ?? "none: the program is immutable"}), not ${ctx.admin.toBase58()}`);
     }
     const ix = await ctx.vault.methods
-      .initializeConfig()
+      .initializeConfig(keeper, bps)
       .accountsPartial({ admin: ctx.admin, config, program, programData: programDataPda(program), systemProgram: SystemProgram.programId })
       .instruction();
-    return [{ what: `initialize the vault: admin ${ctx.admin.toBase58()}`, ixs: [ix] }];
+    return [{ what: `initialize the vault: admin ${ctx.admin.toBase58()}, keeper ${keeper.toBase58()}, max swap loss ${bps} bp`, ixs: [ix] }];
   }
   if (!live.admin.equals(ctx.admin)) throw new Error(`the vault's admin is ${live.admin.toBase58()}; sign with it (--keypair) or build for it (--admin)`);
-  return [];
+  const steps: Step[] = [];
+  if (!live.keeper.equals(keeper) || live.maxSwapLossBps !== bps) {
+    const ix = await ctx.vault.methods.setSwapPolicy(keeper, bps).accountsPartial({ admin: ctx.admin, config }).instruction();
+    steps.push({ what: `set the swap policy: keeper ${keeper.toBase58()}, max swap loss ${live.maxSwapLossBps} -> ${bps} bp`, ixs: [ix] });
+  }
+  return steps;
 }
 
 /** `allow_market` for every market in the config the vault does not accept yet. */
@@ -221,6 +244,7 @@ async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
         payer: ctx.admin,
         allowedMarket: allowedMarketPda(program, market),
         market,
+        usdcMint: USDC_MINT,
         collateralMint: CASH_MINT,
         yesMint: view.yesMint,
         noMint: view.noMint,
@@ -230,7 +254,9 @@ async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
         poolCash: a.poolCash,
         poolYes: a.poolYes,
         poolNo: a.poolNo,
+        poolUsdc: a.poolUsdc,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
+        splTokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
@@ -278,7 +304,22 @@ const units = (raw: bigint | null | undefined, decimals: number | undefined) => 
   return `${s.slice(0, -decimals)}.${s.slice(-decimals)}`;
 };
 
-/** What is live: the program, its config, and each market's pool with what it holds. */
+/** The loss budget a pool has in use at `now`, in parts per billion: `LossBudget::used_at` in `state.rs`. */
+export function lossBudgetUsedAt(budget: { usedPpb: anchor.BN; updatedAt: anchor.BN }, now: bigint): bigint {
+  const elapsed = now > BigInt(budget.updatedAt.toString()) ? now - BigInt(budget.updatedAt.toString()) : 0n;
+  const refilled = (MERGE_LOSS_BUDGET_PPB * elapsed) / MERGE_LOSS_WINDOW_SECS;
+  const used = BigInt(budget.usedPpb.toString());
+  return used > refilled ? used - refilled : 0n;
+}
+
+/** The cluster's `Clock.unix_timestamp`, the time the program charges and refills loss budgets at. */
+async function chainTime(conn: Connection): Promise<bigint> {
+  const clock = await conn.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
+  // `Clock`: slot, epoch_start_timestamp, epoch, leader_schedule_epoch, then unix_timestamp.
+  return clock ? clock.data.readBigInt64LE(32) : BigInt(Math.floor(Date.now() / 1000));
+}
+
+/** What is live: the program, its config, and each market's pool with what it holds and has lost. */
 export async function vaultStatus(ctx: VaultCtx): Promise<void> {
   const program = vaultId(ctx);
   const { deployed, authority } = await programState(ctx.conn, program);
@@ -289,7 +330,8 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
     return;
   }
   const pending = config.pendingAdmin.equals(PublicKey.default) ? "" : `  (handover proposed to ${config.pendingAdmin.toBase58()})`;
-  console.log(`config   admin ${config.admin.toBase58()}${pending}`);
+  console.log(`config   admin ${config.admin.toBase58()}${pending}  keeper ${config.keeper.toBase58()}  max swap loss ${config.maxSwapLossBps} bp`);
+  const now = await chainTime(ctx.conn);
   for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
     const market = new PublicKey(spec.market);
     const allowed = !!(await ctx.conn.getAccountInfo(allowedMarketPda(program, market)));
@@ -298,19 +340,21 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
       console.log(`${name.padEnd(16)} ${allowed ? "allowed" : "not allowed"}, no pool`);
       continue;
     }
-    const [cash, yes, no, outcome, yesShares, noShares] = await Promise.all([
-      rawBalance(ctx.conn, pool.poolCash),
+    const [usdc, yes, no, outcome, yesShares, noShares] = await Promise.all([
+      rawBalance(ctx.conn, pool.poolUsdc),
       rawBalance(ctx.conn, pool.poolYes),
       rawBalance(ctx.conn, pool.poolNo),
       mintOf(ctx.conn, pool.yesMint),
       mintOf(ctx.conn, pool.yesShareMint),
       mintOf(ctx.conn, pool.noShareMint),
     ]);
+    const budgetBps = Number(lossBudgetUsedAt(pool.lossBudget, now)) / 1e5;
     console.log(
       `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market).toBase58()}: ` +
-        `CASH ${units(cash, 6)}, ` +
+        `USDC ${units(usdc, 6)}, ` +
         `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
-        `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}`,
+        `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}, ` +
+        `merge loss budget ${budgetBps.toFixed(3)} of ${Number(MERGE_LOSS_BUDGET_PPB) / 1e5} bp in use, ${units(BigInt(pool.lossBudget.totalLoss.toString()), 6)} CASH lost in all`,
     );
   }
 }

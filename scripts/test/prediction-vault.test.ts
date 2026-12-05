@@ -1,8 +1,8 @@
 /**
  * The Prediction Earn Vault deploy, end to end: World's prediCt and its snapshotted markets
  * (`tests/fixtures/prediction/world`) in the mainnet stand-in, then the vault deployed and set up from
- * `config/prediction-vault.json`. The test checks that every market gets its pool and that a second run finds nothing
- * to do.
+ * `config/prediction-vault.json`. The test checks that every market gets its pool, that a second run finds nothing to
+ * do, and that a policy change is one step.
  *
  *   npm test          (needs the Vanna programs and outcome_yield_pool built: target/deploy/*.so)
  */
@@ -11,13 +11,14 @@ import { test } from "node:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
+import { BN } from "@coral-xyz/anchor";
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey } from "@solana/web3.js";
 import { LiteSVM } from "litesvm";
 import { REPO_DIR } from "../src/lib/chain";
 import { loadConfig } from "../src/lib/config";
 import { createContext } from "../src/deploy/context";
-import { Mode } from "../src/deploy/run";
+import { execute, Mode } from "../src/deploy/run";
 import {
   allowedMarketPda,
   CASH_MINT,
@@ -25,7 +26,11 @@ import {
   configPda,
   createVaultContext,
   LOADER,
+  lossBudgetUsedAt,
   loadVaultConfig,
+  MAX_SWAP_LOSS_BPS_CAP,
+  MERGE_LOSS_BUDGET_PPB,
+  MERGE_LOSS_WINDOW_SECS,
   poolAccounts,
   PREDICT_PROGRAM_ID,
   programState,
@@ -94,6 +99,8 @@ test("the vault deploys from config/prediction-vault.json, every market gets its
 
   const config: any = await (vault.vault.account as any).config.fetch(configPda(program));
   assert.ok(config.admin.equals(admin.publicKey));
+  assert.ok(config.keeper.equals(admin.publicKey), "keeper \"admin\" is the signing admin");
+  assert.equal(config.maxSwapLossBps, vaultCfg.maxSwapLossBps);
   assert.ok(config.pendingAdmin.equals(PublicKey.default), "no admin handover is open");
 
   for (const [name, spec] of Object.entries(vaultCfg.markets)) {
@@ -104,22 +111,49 @@ test("the vault deploys from config/prediction-vault.json, every market gets its
     const pool: any = await (vault.vault.account as any).pool.fetch(a.pool);
     assert.ok(pool.market.equals(market));
     assert.ok(pool.yesMint.equals(view.yesMint) && pool.noMint.equals(view.noMint), `${name} outcome mints`);
-    for (const key of ["poolCash", "poolYes", "poolNo", "yesShareMint", "noShareMint"] as const) {
+    for (const key of ["poolCash", "poolYes", "poolNo", "poolUsdc", "yesShareMint", "noShareMint"] as const) {
       assert.ok(pool[key].equals(a[key]), `${name} ${key}`);
       assert.ok(await chain.conn.getAccountInfo(a[key]), `${name} ${key} exists`);
     }
     assert.ok(a.poolCash.equals(getAssociatedTokenAddressSync(CASH_MINT, a.pool, true, TOKEN_2022_PROGRAM_ID)), `${name} CASH account`);
+    assert.equal(lossBudgetUsedAt(pool.lossBudget, 0n), 0n, `${name} starts with its whole loss budget`);
+    assert.equal(pool.lossBudget.totalLoss.toString(), "0");
   }
 
   assert.equal((await vaultPlan(vault)).flatMap((p) => p.steps).length, 0, "a second run has nothing to do");
 
+  // A new keeper and loss cap are one `set_swap_policy`.
+  const keeper = Keypair.generate().publicKey;
+  vaultCfg.keeper = keeper.toBase58();
+  vaultCfg.maxSwapLossBps = 25;
+  const change = await vaultPlan(vault);
+  assert.deepEqual(change.flatMap((p) => p.steps.map((s) => s.what.split(":")[0])), ["set the swap policy"]);
+  assert.equal(await execute(ctx, change, SEND), 0);
+  const updated: any = await (vault.vault.account as any).config.fetch(configPda(program));
+  assert.ok(updated.keeper.equals(keeper));
+  assert.equal(updated.maxSwapLossBps, 25);
+
   await vaultStatus(vault);
 });
 
-test("the vault config is checked before anything is sent", () => {
+test("the vault config is checked against the program's bounds before anything is sent", () => {
   const cfg = loadVaultConfig();
-  checkVaultConfig(cfg);
+  assert.equal(MAX_SWAP_LOSS_BPS_CAP, 100, "read from the vault's IDL");
+  checkVaultConfig({ ...cfg, maxSwapLossBps: MAX_SWAP_LOSS_BPS_CAP });
+  assert.throws(() => checkVaultConfig({ ...cfg, maxSwapLossBps: MAX_SWAP_LOSS_BPS_CAP + 1 }), /maxSwapLossBps/);
+  assert.throws(() => checkVaultConfig({ ...cfg, maxSwapLossBps: -1 }), /maxSwapLossBps/);
+  assert.throws(() => checkVaultConfig({ ...cfg, maxSwapLossBps: 1.5 }), /maxSwapLossBps/);
   const [first] = Object.values(cfg.markets);
   assert.throws(() => checkVaultConfig({ ...cfg, markets: { a: first, b: first } }), /listed twice/);
-  assert.throws(() => checkVaultConfig({ ...cfg, markets: { a: { market: "not-a-key" } } }));
+  assert.throws(() => checkVaultConfig({ ...cfg, keeper: "not-a-key" }));
+});
+
+test("the loss budget a status shows refills as the program's does", () => {
+  // 10 bp of a pool is 1,000,000 ppb; it refills linearly over the window (`LossBudget::used_at`).
+  assert.equal(MERGE_LOSS_BUDGET_PPB, 1_000_000n);
+  const full = { usedPpb: new BN(MERGE_LOSS_BUDGET_PPB.toString()), updatedAt: new BN(1_000) };
+  assert.equal(lossBudgetUsedAt(full, 1_000n), MERGE_LOSS_BUDGET_PPB);
+  assert.equal(lossBudgetUsedAt(full, 1_000n + MERGE_LOSS_WINDOW_SECS / 2n), MERGE_LOSS_BUDGET_PPB / 2n);
+  assert.equal(lossBudgetUsedAt(full, 1_000n + MERGE_LOSS_WINDOW_SECS), 0n);
+  assert.equal(lossBudgetUsedAt(full, 0n), MERGE_LOSS_BUDGET_PPB, "a clock behind updated_at refills nothing");
 });

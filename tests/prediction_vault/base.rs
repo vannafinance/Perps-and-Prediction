@@ -2,9 +2,10 @@
 //!
 //! Everything the pool calls runs as real bytecode over mainnet state:
 //!
-//! - World's prediCt and three live markets with all their holders (`tests/fixtures/prediction/world`).
+//! - World's prediCt and three live markets with all their holders (`tests/fixtures/prediction/world`);
+//! - Jupiter v6, Orca Whirlpools and the CASH/USDC whirlpool (`tests/fixtures/prediction/swap`).
 //!
-//! Not real: CASH balances are written into token accounts (only Bridge mints CASH).
+//! Not real: CASH and USDC balances are written into token accounts (only Bridge and Circle mint CASH and USDC).
 //!
 //! Time only moves through [`Env::warp`]. Every accounting helper derives its value from raw chain state the way an
 //! off-chain consumer would.
@@ -32,20 +33,25 @@ use outcome_yield_pool::interface::predict::{MERGE_DISCRIMINATOR, SPLIT_DISCRIMI
 use outcome_yield_pool::libraries::shares_math::{VIRTUAL_ASSETS, VIRTUAL_SHARES};
 use outcome_yield_pool::state::*;
 
-pub use outcome_yield_pool::state::Pool as PoolState;
+pub use outcome_yield_pool::state::{LossBudget, Pool as PoolState};
 
 pub const TOKEN_2022: Pubkey = spl_token_2022_interface::ID;
+pub const SPL_TOKEN: Pubkey = anchor_lang::prelude::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const ATA_PROGRAM: Pubkey = spl_associated_token_account_interface::program::ID;
 pub const SYSTEM_PROGRAM: Pubkey = anchor_lang::solana_program::system_program::ID;
+pub const WHIRLPOOL_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 const COMPUTE_BUDGET: Pubkey = anchor_lang::prelude::pubkey!("ComputeBudget111111111111111111111111111111");
 const LOOKUP_TABLE_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("AddressLookupTab1e1111111111111111111111111");
 
 pub const CASH_DECIMALS: u8 = 6;
-/// One whole CASH or outcome token.
+/// One whole CASH, USDC or outcome token.
 pub const ONE: u64 = 1_000_000;
 
 pub const V_SHARES: u64 = VIRTUAL_SHARES as u64;
 pub const V_ASSETS: u64 = VIRTUAL_ASSETS as u64;
+
+/// The keeper's CASH -> USDC loss allowance in the default config. The live whirlpool costs ~2.3 bps.
+pub const KEEPER_LOSS_BPS: u16 = 10;
 
 /// Anchor custom error code of a pool error.
 pub fn pool_err(e: PoolError) -> u32 {
@@ -74,6 +80,7 @@ pub struct Pool {
     pub pool_cash: Pubkey,
     pub pool_yes: Pubkey,
     pub pool_no: Pubkey,
+    pub pool_usdc: Pubkey,
 }
 
 impl Pool {
@@ -102,14 +109,69 @@ impl Pool {
     }
 
     /// Every token account the pool owns.
-    pub fn token_accounts(&self) -> [Pubkey; 3] {
-        [self.pool_cash, self.pool_yes, self.pool_no]
+    pub fn token_accounts(&self) -> [Pubkey; 4] {
+        [self.pool_cash, self.pool_yes, self.pool_no, self.pool_usdc]
     }
+}
+
+/// A token account of the classic SPL program (USDC).
+pub fn spl_ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+    get_associated_token_address_with_program_id(owner, mint, &SPL_TOKEN)
 }
 
 /// A Token-2022 account (CASH, outcome tokens, pool shares).
 pub fn ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
     get_associated_token_address_with_program_id(owner, mint, &TOKEN_2022)
+}
+
+/// A Jupiter instruction's data and accounts, as a client would get them from Jupiter's API.
+#[derive(Clone, Debug)]
+pub struct Route {
+    pub data: Vec<u8>,
+    pub accounts: Vec<AccountMeta>,
+}
+
+impl Route {
+    /// No route: for merges with nothing to match and redemptions dangling tokens cover.
+    pub fn none() -> Self {
+        Route { data: Vec::new(), accounts: Vec::new() }
+    }
+
+    /// Replaces every occurrence of `from` in the route's accounts.
+    pub fn swap_account(mut self, from: &Pubkey, to: &Pubkey) -> Self {
+        for meta in self.accounts.iter_mut().filter(|m| m.pubkey == *from) {
+            meta.pubkey = *to;
+        }
+        self
+    }
+
+    pub fn set_account(mut self, index: usize, key: Pubkey) -> Self {
+        self.accounts[index].pubkey = key;
+        self
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RouteKind {
+    /// Jupiter's `route`: the user's accounts trade directly with the whirlpool.
+    Direct,
+    /// Jupiter's `shared_accounts_route`: Jupiter's program authority trades on the user's behalf.
+    Shared,
+}
+
+/// One snapshotted direction of the CASH/USDC whirlpool route.
+#[derive(Clone)]
+struct RouteTemplate {
+    fixed: Vec<Pubkey>,
+    hop: Vec<(Pubkey, bool)>,
+    shared_id: u8,
+}
+
+struct SwapFixture {
+    placeholder: Pubkey,
+    /// [direct, shared] for CASH -> USDC, then for USDC -> CASH.
+    cash_to_usdc: [RouteTemplate; 2],
+    usdc_to_cash: [RouteTemplate; 2],
 }
 
 /// The snapshot, as loaded into a chain.
@@ -126,13 +188,14 @@ pub struct Env {
     pub svm: LiteSVM,
     /// Pool config admin, upgrade authority and fee payer.
     pub admin: Keypair,
-    /// Runs the merges, as an off-chain bot would. Merging is permissionless: the program knows nothing of it.
+    /// The config's keeper: merges within `KEEPER_LOSS_BPS` of par.
     pub keeper: Keypair,
     pub pool: Pool,
     pub world: World,
     /// The live markets, in the order `create_market` hands them out.
     pub markets: Vec<Market>,
     next_market: usize,
+    swaps: SwapFixture,
     lookup_table: Pubkey,
 }
 
@@ -210,10 +273,49 @@ fn load_world(svm: &mut LiteSVM) -> World {
     }
 }
 
-/// The World snapshot's clock: prediCt accepts one up to a day past its snapshot.
+fn load_swaps(svm: &mut LiteSVM) -> SwapFixture {
+    add_gz_program(svm, JUPITER_PROGRAM_ID, "swap/jupiter.so.gz");
+    add_gz_program(svm, WHIRLPOOL_PROGRAM, "swap/whirlpool.so.gz");
+    load_accounts(svm, "swap/accounts");
+    let doc = read_json("swap/routes.json");
+    let template = |direction: &str, shared: bool| {
+        let r = doc["routes"][direction]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["shared"].as_bool() == Some(shared) && h["size"].as_u64() == Some(1_000_000_000))
+            .expect("route missing from fixtures/swap/routes.json");
+        let data = hex(r["data"].as_str().unwrap());
+        RouteTemplate {
+            fixed: r["fixed"].as_array().unwrap().iter().map(key).collect(),
+            hop: r["hop"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| (key(&h["pubkey"]), h["writable"].as_bool().unwrap()))
+                .collect(),
+            shared_id: if shared { data[8] } else { 0 },
+        }
+    };
+    SwapFixture {
+        placeholder: key(&doc["placeholderUser"]),
+        cash_to_usdc: [template("cash_to_usdc", false), template("cash_to_usdc", true)],
+        usdc_to_cash: [template("usdc_to_cash", false), template("usdc_to_cash", true)],
+    }
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+/// The latest of the two snapshots: the whirlpool refuses a clock older than its last update, and prediCt accepts one
+/// a day past its own snapshot.
 fn snapshot_clock() -> (u64, i64) {
     let world = read_json("world/markets.json");
-    (world["slot"].as_u64().unwrap(), world["unixTimestamp"].as_i64().unwrap())
+    let swap = read_json("swap/routes.json");
+    let slot = world["slot"].as_u64().unwrap().max(swap["slot"].as_u64().unwrap());
+    let time = world["unixTimestamp"].as_i64().unwrap().max(swap["unixTimestamp"].as_i64().unwrap());
+    (slot, time)
 }
 
 fn funded(svm: &mut LiteSVM) -> Keypair {
@@ -270,6 +372,7 @@ impl Env {
         let mut svm = LiteSVM::new();
         svm.add_program(outcome_yield_pool::ID, vault_program()).unwrap();
         let world = load_world(&mut svm);
+        let swaps = load_swaps(&mut svm);
         let (slot, time) = snapshot_clock();
         let mut clock: Clock = svm.get_sysvar();
         clock.slot = slot;
@@ -296,6 +399,7 @@ impl Env {
             pool_cash: Pubkey::default(),
             pool_yes: Pubkey::default(),
             pool_no: Pubkey::default(),
+            pool_usdc: Pubkey::default(),
         };
 
         Env {
@@ -306,6 +410,7 @@ impl Env {
             world,
             markets,
             next_market: 0,
+            swaps,
             lookup_table: Pubkey::new_unique(),
         }
     }
@@ -328,8 +433,8 @@ impl Env {
 
     /* TRANSACTIONS */
 
-    /// Sends a v0 transaction whose non-signer accounts all come from a lookup table, as a client would for
-    /// instructions that name many accounts.
+    /// Sends a v0 transaction whose non-signer accounts all come from a lookup table: a merge or a redemption with
+    /// its Jupiter route names more accounts than a legacy transaction can hold.
     pub fn send(&mut self, payer: &Keypair, ixs: &[Instruction], extra_signers: &[&Keypair]) -> TransactionResult {
         let mut signers: Vec<&Keypair> = vec![payer];
         for s in extra_signers {
@@ -395,9 +500,9 @@ impl Env {
         self.balance(&pool.pool_outcome(is_yes))
     }
 
-    /// The pool's invested balance: the CASH its merges hold.
+    /// The pool's invested balance: its USDC, at par with CASH.
     pub fn invested(&self, pool: &Pool) -> u64 {
-        self.balance(&pool.pool_cash)
+        self.balance(&pool.pool_usdc)
     }
 
     pub fn total_assets(&self, pool: &Pool, is_yes: bool) -> u64 {
@@ -420,6 +525,10 @@ impl Env {
         self.balance(&ata(owner, &CASH_MINT))
     }
 
+    pub fn usdc_of(&self, owner: &Pubkey) -> u64 {
+        self.balance(&spl_ata(owner, &USDC_MINT))
+    }
+
     /// Shares a deposit of `assets` would mint right now.
     pub fn preview_deposit(&self, pool: &Pool, is_yes: bool, assets: u64) -> u64 {
         let total = self.total_assets(pool, is_yes) as u128;
@@ -434,7 +543,7 @@ impl Env {
         (shares as u128 * (total + VIRTUAL_ASSETS) / (supply + VIRTUAL_SHARES)) as u64
     }
 
-    /// CASH a redemption of `shares` must split: the part dangling tokens do not cover.
+    /// USDC a redemption of `shares` must convert back into CASH: the part dangling tokens do not cover.
     pub fn redemption_shortfall(&self, pool: &Pool, is_yes: bool, shares: u64) -> u64 {
         self.preview_redeem(pool, is_yes, shares).saturating_sub(self.dangling(pool, is_yes))
     }
@@ -445,11 +554,22 @@ impl Env {
         create_associated_token_account_idempotent(&self.admin.pubkey(), owner, mint, &TOKEN_2022)
     }
 
+    pub fn create_spl_ata_ix(&self, owner: &Pubkey, mint: &Pubkey) -> Instruction {
+        create_associated_token_account_idempotent(&self.admin.pubkey(), owner, mint, &SPL_TOKEN)
+    }
+
     pub fn ensure_ata(&mut self, owner: &Pubkey, mint: &Pubkey) -> Pubkey {
         let ix = self.create_ata_ix(owner, mint);
         let admin = self.admin.insecure_clone();
         self.send(&admin, &[ix], &[]).unwrap();
         ata(owner, mint)
+    }
+
+    pub fn ensure_spl_ata(&mut self, owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+        let ix = self.create_spl_ata_ix(owner, mint);
+        let admin = self.admin.insecure_clone();
+        self.send(&admin, &[ix], &[]).unwrap();
+        spl_ata(owner, mint)
     }
 
     /// Adds `amount` to a token account and to its mint's supply, as a mint by the issuer would.
@@ -471,6 +591,13 @@ impl Env {
         account
     }
 
+    /// Gives `owner` `amount` USDC. Only Circle can mint USDC.
+    pub fn mint_usdc(&mut self, owner: &Pubkey, amount: u64) -> Pubkey {
+        let account = self.ensure_spl_ata(owner, &USDC_MINT);
+        self.credit(&account, &USDC_MINT, amount);
+        account
+    }
+
     pub fn transfer(&mut self, owner: &Keypair, mint: &Pubkey, to_owner: &Pubkey, amount: u64) -> TransactionResult {
         let to = self.ensure_ata(to_owner, mint);
         let ix = token_ix::transfer_checked(
@@ -487,6 +614,22 @@ impl Env {
         self.send_as(owner, &[ix])
     }
 
+    /// Transfers USDC (a classic SPL mint) from `owner` straight into `to`.
+    pub fn transfer_usdc(&mut self, owner: &Keypair, to: &Pubkey, amount: u64) -> TransactionResult {
+        let ix = token_ix::transfer_checked(
+            &SPL_TOKEN,
+            &spl_ata(&owner.pubkey(), &USDC_MINT),
+            &USDC_MINT,
+            to,
+            &owner.pubkey(),
+            &[],
+            amount,
+            6,
+        )
+        .unwrap();
+        self.send_as(owner, &[ix])
+    }
+
     pub fn approve(&mut self, owner: &Keypair, mint: &Pubkey, delegate: &Pubkey, amount: u64) -> TransactionResult {
         let ix = token_ix::approve(&TOKEN_2022, &ata(&owner.pubkey(), mint), delegate, &owner.pubkey(), &[], amount)
             .unwrap();
@@ -495,6 +638,101 @@ impl Env {
 
     pub fn decimals(&self, mint: &Pubkey) -> u8 {
         self.svm.get_account(mint).unwrap().data[44]
+    }
+
+    /* JUPITER */
+
+    /// A Jupiter route through the CASH/USDC whirlpool for `pool`, swapping `amount` in.
+    pub fn route(&self, pool: &Pool, cash_to_usdc: bool, amount: u64, kind: RouteKind) -> Route {
+        let (source, destination) =
+            if cash_to_usdc { (pool.pool_cash, pool.pool_usdc) } else { (pool.pool_usdc, pool.pool_cash) };
+        self.route_between(&pool.pool, &source, &destination, cash_to_usdc, amount, kind)
+    }
+
+    /// A route for any authority and token accounts, e.g. a plain wallet swapping directly on Jupiter.
+    pub fn route_between(
+        &self,
+        authority: &Pubkey,
+        source: &Pubkey,
+        destination: &Pubkey,
+        cash_to_usdc: bool,
+        amount: u64,
+        kind: RouteKind,
+    ) -> Route {
+        let templates = if cash_to_usdc { &self.swaps.cash_to_usdc } else { &self.swaps.usdc_to_cash };
+        let t = &templates[usize::from(kind == RouteKind::Shared)];
+        let (authority_slot, source_slot, destination_slot) = match kind {
+            RouteKind::Direct => (1, 2, 3),
+            RouteKind::Shared => (2, 3, 6),
+        };
+        let (user_source, user_destination) = (t.fixed[source_slot], t.fixed[destination_slot]);
+        let substitute = |k: Pubkey| {
+            if k == self.swaps.placeholder {
+                *authority
+            } else if k == user_source {
+                *source
+            } else if k == user_destination {
+                *destination
+            } else {
+                k
+            }
+        };
+        let mut accounts: Vec<AccountMeta> = t
+            .fixed
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let writable =
+                    i == source_slot || i == destination_slot || (kind == RouteKind::Shared && (i == 4 || i == 5));
+                AccountMeta { pubkey: substitute(*k), is_signer: false, is_writable: writable }
+            })
+            .collect();
+        accounts[authority_slot].pubkey = *authority;
+        accounts.extend(t.hop.iter().map(|(k, w)| AccountMeta {
+            pubkey: substitute(*k),
+            is_signer: false,
+            is_writable: *w,
+        }));
+
+        let mut data = match kind {
+            RouteKind::Direct => outcome_yield_pool::interface::jupiter::ROUTE.to_vec(),
+            RouteKind::Shared => {
+                [&outcome_yield_pool::interface::jupiter::SHARED_ACCOUNTS_ROUTE[..], &[t.shared_id]].concat()
+            }
+        };
+        data.extend_from_slice(&1u32.to_le_bytes()); // one route-plan step
+                                                     // `Swap::WhirlpoolSwapV2 { a_to_b, remaining_accounts_info: None }`, 100% of input 0 into output 1. CASH is the
+                                                     // whirlpool's mint A.
+        data.extend_from_slice(&[0x2f, u8::from(cash_to_usdc), 0, 100, 0, 1]);
+        data.extend_from_slice(&amount.to_le_bytes());
+        data.extend_from_slice(&1u64.to_le_bytes()); // quoted_out_amount: the pool enforces its own floor
+        data.extend_from_slice(&0u16.to_le_bytes()); // slippage_bps
+        data.push(0); // platform_fee_bps
+        Route { data, accounts }
+    }
+
+    /// What the live whirlpool pays for `amount` right now, measured by a throwaway wallet's swap.
+    pub fn quote(&mut self, cash_to_usdc: bool, amount: u64) -> u64 {
+        let trader = self.user();
+        let t = trader.pubkey();
+        let cash = self.ensure_ata(&t, &CASH_MINT);
+        let usdc = self.ensure_spl_ata(&t, &USDC_MINT);
+        let (source, destination) = if cash_to_usdc { (cash, usdc) } else { (usdc, cash) };
+        let mint = if cash_to_usdc { CASH_MINT } else { USDC_MINT };
+        self.credit(&source, &mint, amount);
+        let route = self.route_between(&t, &source, &destination, cash_to_usdc, amount, RouteKind::Direct);
+        let mut accounts = route.accounts;
+        for m in accounts.iter_mut().filter(|m| m.pubkey == t) {
+            m.is_signer = true;
+        }
+        // Measure on a copy of the chain, so quoting leaves no trace.
+        let before = self.balance(&destination);
+        let snapshot = self.svm.clone();
+        self.send_as(&trader, &[Instruction { program_id: JUPITER_PROGRAM_ID, accounts, data: route.data }])
+            .expect("quote swap");
+        let out = self.balance(&destination) - before;
+        self.svm = snapshot;
+        out
     }
 
     /* WORLD (live prediCt) */
@@ -566,7 +804,7 @@ impl Env {
         Pubkey::find_program_address(&[POOL_SEED, market.as_ref()], &outcome_yield_pool::ID).0
     }
 
-    pub fn initialize_config_ix(admin: &Pubkey) -> Instruction {
+    pub fn initialize_config_ix(admin: &Pubkey, keeper: &Pubkey, loss_bps: u16) -> Instruction {
         pool_ix(
             outcome_yield_pool::accounts::InitializeConfig {
                 admin: *admin,
@@ -575,13 +813,13 @@ impl Env {
                 program_data: program_data_pda(&outcome_yield_pool::ID),
                 system_program: SYSTEM_PROGRAM,
             },
-            outcome_yield_pool::instruction::InitializeConfig {},
+            outcome_yield_pool::instruction::InitializeConfig { keeper: *keeper, max_swap_loss_bps: loss_bps },
         )
     }
 
     pub fn initialize_config(&mut self) {
         let admin = self.admin.insecure_clone();
-        let ix = Self::initialize_config_ix(&admin.pubkey());
+        let ix = Self::initialize_config_ix(&admin.pubkey(), &self.keeper.pubkey(), KEEPER_LOSS_BPS);
         self.send_as(&admin, &[ix]).unwrap();
     }
 
@@ -634,6 +872,14 @@ impl Env {
         self.send_as(new_admin, &[ix])
     }
 
+    pub fn set_swap_policy_as(&mut self, admin: &Keypair, keeper: &Pubkey, loss_bps: u16) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::AdminOnly { admin: admin.pubkey(), config: Self::config_pda() },
+            outcome_yield_pool::instruction::SetSwapPolicy { keeper: *keeper, max_swap_loss_bps: loss_bps },
+        );
+        self.send_as(admin, &[ix])
+    }
+
     /* POOL PROGRAM: POOLS */
 
     pub fn create_pool_ix(&self, payer: &Pubkey, market: &Market) -> (Instruction, Pool) {
@@ -648,12 +894,14 @@ impl Env {
             pool_cash: ata(&pool, &CASH_MINT),
             pool_yes: ata(&pool, &market.yes_mint),
             pool_no: ata(&pool, &market.no_mint),
+            pool_usdc: spl_ata(&pool, &USDC_MINT),
         };
         let ix = pool_ix(
             outcome_yield_pool::accounts::CreatePool {
                 payer: *payer,
                 allowed_market: Self::allowed_market_pda(&market.market),
                 market: market.market,
+                usdc_mint: USDC_MINT,
                 collateral_mint: CASH_MINT,
                 yes_mint: market.yes_mint,
                 no_mint: market.no_mint,
@@ -663,7 +911,9 @@ impl Env {
                 pool_cash: p.pool_cash,
                 pool_yes: p.pool_yes,
                 pool_no: p.pool_no,
+                pool_usdc: p.pool_usdc,
                 token_program: TOKEN_2022,
+                spl_token_program: SPL_TOKEN,
                 associated_token_program: ATA_PROGRAM,
                 system_program: SYSTEM_PROGRAM,
             },
@@ -710,7 +960,7 @@ impl Env {
                 pool_outcome: pool.pool_outcome(is_yes),
                 share_mint: pool.share_mint(is_yes),
                 recipient_shares: ata(to, &pool.share_mint(is_yes)),
-                pool_cash: pool.pool_cash,
+                pool_usdc: pool.pool_usdc,
                 token_program: TOKEN_2022,
             },
             outcome_yield_pool::instruction::Deposit { is_yes, amount },
@@ -722,47 +972,85 @@ impl Env {
         self.dangling(pool, true).min(self.dangling(pool, false))
     }
 
+    /// The pool's loss budget, as stored in its `Pool` account.
+    pub fn loss_budget(&self, pool: &Pool) -> LossBudget {
+        self.pool_state(pool).loss_budget
+    }
+
+    /// Budget in use now, in parts per billion of the pool.
+    pub fn loss_budget_used(&self, pool: &Pool) -> u64 {
+        self.loss_budget(pool).used_at(self.now())
+    }
+
     /// `merge` of every complete set the pool holds.
-    pub fn merge_ix(&self, pool: &Pool, caller: &Pubkey) -> Instruction {
-        self.merge_ix_max(pool, caller, u64::MAX)
+    pub fn merge_ix(&self, pool: &Pool, caller: &Pubkey, route: Route) -> Instruction {
+        self.merge_ix_max(pool, caller, route, u64::MAX)
     }
 
     /// `merge` of at most `max_sets` complete sets.
-    pub fn merge_ix_max(&self, pool: &Pool, caller: &Pubkey, max_sets: u64) -> Instruction {
-        self.merge_ix_in(pool, caller, max_sets, None)
+    pub fn merge_ix_max(&self, pool: &Pool, caller: &Pubkey, route: Route, max_sets: u64) -> Instruction {
+        self.merge_ix_in(pool, caller, route, max_sets, None)
     }
 
     /// `merge` passing `group` as the market's World Group (`None`: a standalone market).
-    pub fn merge_ix_in(&self, pool: &Pool, caller: &Pubkey, max_sets: u64, group: Option<Pubkey>) -> Instruction {
-        pool_ix(
+    pub fn merge_ix_in(
+        &self,
+        pool: &Pool,
+        caller: &Pubkey,
+        route: Route,
+        max_sets: u64,
+        group: Option<Pubkey>,
+    ) -> Instruction {
+        let mut ix = pool_ix(
             outcome_yield_pool::accounts::Merge {
                 caller: *caller,
+                config: Self::config_pda(),
                 pool: pool.pool,
                 predict: Self::predict_metas(pool),
                 group,
+                pool_usdc: pool.pool_usdc,
+                jupiter_program: JUPITER_PROGRAM_ID,
                 token_program: TOKEN_2022,
             },
-            outcome_yield_pool::instruction::Merge { max_sets },
-        )
+            outcome_yield_pool::instruction::Merge { swap_data: route.data, max_sets },
+        );
+        ix.accounts.extend(route.accounts);
+        ix
+    }
+
+    /// The route a merge needs now: exactly the matched CASH, into USDC.
+    pub fn merge_route(&self, pool: &Pool, kind: RouteKind) -> Route {
+        match self.complete_sets(pool) {
+            0 => Route::none(),
+            sets => self.route(pool, true, sets, kind),
+        }
     }
 
     pub fn merge_as(&mut self, pool: &Pool, caller: &Keypair) -> TransactionResult {
-        let ix = self.merge_ix(pool, &caller.pubkey());
+        let route = self.merge_route(pool, RouteKind::Direct);
+        self.merge_with(pool, caller, route)
+    }
+
+    pub fn merge_with(&mut self, pool: &Pool, caller: &Keypair, route: Route) -> TransactionResult {
+        let ix = self.merge_ix(pool, &caller.pubkey(), route);
         self.send_as(caller, &[ix])
     }
 
-    /// `caller` merges at most `max_sets` complete sets.
+    /// `caller` merges at most `max_sets` complete sets, with a route for exactly that many.
     pub fn merge_part_as(&mut self, pool: &Pool, caller: &Keypair, max_sets: u64) -> TransactionResult {
-        let ix = self.merge_ix_max(pool, &caller.pubkey(), max_sets);
+        let sets = self.complete_sets(pool).min(max_sets);
+        let route = if sets == 0 { Route::none() } else { self.route(pool, true, sets, RouteKind::Direct) };
+        let ix = self.merge_ix_max(pool, &caller.pubkey(), route, max_sets);
         self.send_as(caller, &[ix])
     }
 
-    /// The keeper merges, as it would in production.
+    /// The keeper merges, as it would in production while CASH trades just under USDC.
     pub fn merge(&mut self, pool: &Pool) -> TransactionResult {
         let keeper = self.keeper.insecure_clone();
         self.merge_as(pool, &keeper)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn redeem_ix(
         &self,
         pool: &Pool,
@@ -771,8 +1059,9 @@ impl Env {
         is_yes: bool,
         shares: u64,
         to: &Pubkey,
+        route: Route,
     ) -> Instruction {
-        pool_ix(
+        let mut ix = pool_ix(
             outcome_yield_pool::accounts::RedeemOutcome {
                 authority: *authority,
                 pool: pool.pool,
@@ -780,10 +1069,22 @@ impl Env {
                 owner_shares: ata(owner, &pool.share_mint(is_yes)),
                 recipient_outcome: ata(to, &pool.outcome_mint(is_yes)),
                 predict: Self::predict_metas(pool),
+                pool_usdc: pool.pool_usdc,
+                jupiter_program: JUPITER_PROGRAM_ID,
                 token_program: TOKEN_2022,
             },
-            outcome_yield_pool::instruction::Redeem { is_yes, shares },
-        )
+            outcome_yield_pool::instruction::Redeem { is_yes, shares, swap_data: route.data },
+        );
+        ix.accounts.extend(route.accounts);
+        ix
+    }
+
+    /// The route a redemption of `shares` needs now: exactly its shortfall in USDC, into CASH.
+    pub fn redeem_route(&self, pool: &Pool, is_yes: bool, shares: u64, kind: RouteKind) -> Route {
+        match self.redemption_shortfall(pool, is_yes, shares) {
+            0 => Route::none(),
+            shortfall => self.route(pool, false, shortfall, kind),
+        }
     }
 
     /* HIGH-LEVEL FLOWS */
@@ -820,7 +1121,7 @@ impl Env {
         shares
     }
 
-    /// `authority` redeems `shares` from `owner`'s account, paying `to`.
+    /// `authority` redeems `shares` from `owner`'s account, paying `to`, with the route the redemption needs.
     /// Returns the outcome tokens `to` received.
     pub fn try_redeem_as(
         &mut self,
@@ -831,10 +1132,25 @@ impl Env {
         shares: u64,
         to: &Pubkey,
     ) -> Result<u64, FailedTransactionMetadata> {
+        let route = self.redeem_route(pool, is_yes, shares, RouteKind::Direct);
+        self.try_redeem_with(pool, authority, owner, is_yes, shares, to, route)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_redeem_with(
+        &mut self,
+        pool: &Pool,
+        authority: &Keypair,
+        owner: &Pubkey,
+        is_yes: bool,
+        shares: u64,
+        to: &Pubkey,
+        route: Route,
+    ) -> Result<u64, FailedTransactionMetadata> {
         let before = self.outcome_of(pool, to, is_yes);
         let ixs = [
             self.create_ata_ix(to, &pool.outcome_mint(is_yes)),
-            self.redeem_ix(pool, &authority.pubkey(), owner, is_yes, shares, to),
+            self.redeem_ix(pool, &authority.pubkey(), owner, is_yes, shares, to, route),
         ];
         let admin = self.admin.insecure_clone();
         self.send(&admin, &ixs, &[authority])?;

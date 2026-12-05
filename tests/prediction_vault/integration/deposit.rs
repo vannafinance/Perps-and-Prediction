@@ -2,8 +2,13 @@
 
 use crate::base::*;
 use outcome_yield_pool::state::PoolError;
-use outcome_yield_pool::state::CASH_MINT;
+use outcome_yield_pool::state::USDC_MINT;
 use solana_signer::Signer;
+
+/// USDC a merge of `sets` CASH yields at the live whirlpool, measured on a copy of the chain.
+fn merge_output(env: &mut Env, sets: u64) -> u64 {
+    env.quote(true, sets)
+}
 
 #[test]
 fn first_deposit_mints_virtual_shares_per_token() {
@@ -32,21 +37,25 @@ fn deposit_does_not_merge_on_its_own() {
 }
 
 #[test]
-fn merge_holds_exactly_the_matched_sets_as_cash_and_leaves_the_surplus() {
+fn merge_swaps_exactly_the_matched_sets_and_leaves_the_surplus() {
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob) = (env.user(), env.user());
     env.deposit_only(&p, &alice, true, 100 * ONE);
     env.deposit_only(&p, &bob, false, 60 * ONE);
+    let expected = merge_output(&mut env, 60 * ONE);
     env.merge(&p).unwrap();
 
     assert_eq!(env.dangling(&p, true), 40 * ONE);
     assert_eq!(env.dangling(&p, false), 0);
-    assert_eq!(env.balance(&p.pool_cash), 60 * ONE, "the pool holds the merged CASH");
-    assert_eq!(env.invested(&p), 60 * ONE);
-    // Merging moves value between buckets at par: neither side's assets change.
-    assert_eq!(env.total_assets(&p, true), 100 * ONE);
-    assert_eq!(env.total_assets(&p, false), 60 * ONE);
+    assert_eq!(env.balance(&p.pool_cash), 0, "all merged CASH is swapped");
+    assert_eq!(env.balance(&p.pool_usdc), expected, "the pool holds the swapped USDC");
+    assert_eq!(env.invested(&p), expected);
+    // Merging moves value between buckets; the swap is the only cost, and it stays within the keeper's allowance.
+    let cost = 60 * ONE - expected;
+    assert!(cost <= 60 * ONE * KEEPER_LOSS_BPS as u64 / 10_000, "swap cost {cost}");
+    assert_eq!(env.total_assets(&p, true), 100 * ONE - cost);
+    assert_eq!(env.total_assets(&p, false), 60 * ONE - cost);
 }
 
 #[test]
@@ -58,15 +67,16 @@ fn deposit_and_merge_in_one_transaction() {
     env.mint_outcome_tokens(&bob, &p.market, 5 * ONE);
 
     let keeper = env.keeper.insecure_clone();
+    let route = env.route(&p, true, 5 * ONE, RouteKind::Direct);
     let ixs = [
         env.create_ata_ix(&bob.pubkey(), &p.no_share_mint),
         env.deposit_ix(&p, &bob.pubkey(), false, 5 * ONE, &bob.pubkey()),
-        env.merge_ix(&p, &keeper.pubkey()),
+        env.merge_ix(&p, &keeper.pubkey(), route),
     ];
     let admin = env.admin.insecure_clone();
     env.send(&admin, &ixs, &[&keeper, &bob]).unwrap();
     assert_eq!(env.complete_sets(&p), 0);
-    assert_eq!(env.invested(&p), 5 * ONE);
+    assert!(env.invested(&p) > 0);
 }
 
 #[test]
@@ -87,8 +97,8 @@ fn deposit_is_priced_against_assets_before_it_arrived() {
     let (alice, bob, carol, donor) = (env.user(), env.user(), env.user(), env.user());
     env.deposit(&p, &alice, true, 100 * ONE);
     env.deposit(&p, &bob, false, 100 * ONE);
-    env.mint_cash(&donor.pubkey(), 5 * ONE);
-    env.transfer(&donor, &CASH_MINT, &p.pool, 5 * ONE).unwrap();
+    env.mint_usdc(&donor.pubkey(), 5 * ONE);
+    env.transfer_usdc(&donor, &p.pool_usdc, 5 * ONE).unwrap();
 
     let expected = env.preview_deposit(&p, true, 50 * ONE);
     let shares = env.deposit_only(&p, &carol, true, 50 * ONE);
@@ -167,8 +177,8 @@ fn shares_for_one_side_cannot_be_minted_into_the_other() {
 }
 
 #[test]
-fn deposit_cannot_be_priced_against_another_pools_cash() {
-    // Pricing reads the pool's CASH account; pointing it at a richer account would mint cheap shares.
+fn deposit_cannot_be_priced_against_another_pools_usdc() {
+    // Pricing reads the pool's USDC account; pointing it at a richer account would mint cheap shares.
     let mut env = Env::new();
     let p = env.pool;
     let rich = env.create_market_and_pool();
@@ -180,7 +190,7 @@ fn deposit_cannot_be_priced_against_another_pools_cash() {
     env.ensure_ata(&carol.pubkey(), &p.yes_share_mint);
     let ix = env.deposit_ix(&p, &carol.pubkey(), true, ONE, &carol.pubkey());
     assert_pool_err(
-        env.send_as(&carol, &[swap_account(ix, &p.pool_cash, &rich.pool_cash)]),
+        env.send_as(&carol, &[swap_account(ix, &p.pool_usdc, &rich.pool_usdc)]),
         PoolError::AccountMismatch,
     );
 }
@@ -200,7 +210,7 @@ fn donated_tokens_accrue_to_existing_holders() {
 }
 
 #[test]
-fn donated_cash_accrues_to_both_sides_and_stays_through_the_next_merge() {
+fn donated_usdc_accrues_to_both_sides_and_stays_through_the_next_merge() {
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob, donor) = (env.user(), env.user(), env.user());
@@ -208,20 +218,21 @@ fn donated_cash_accrues_to_both_sides_and_stays_through_the_next_merge() {
     env.deposit(&p, &bob, false, 10 * ONE);
     let (yes, no) = (env.total_assets(&p, true), env.total_assets(&p, false));
 
-    env.mint_cash(&donor.pubkey(), 2 * ONE);
-    env.transfer(&donor, &CASH_MINT, &p.pool, 2 * ONE).unwrap();
+    env.mint_usdc(&donor.pubkey(), 2 * ONE);
+    env.transfer_usdc(&donor, &p.pool_usdc, 2 * ONE).unwrap();
     assert_eq!(env.total_assets(&p, true), yes + 2 * ONE);
     assert_eq!(env.total_assets(&p, false), no + 2 * ONE);
 
-    // The next merge adds the merged CASH beside it.
+    // The next merge adds the swap's output beside it.
     let carol = env.user();
     env.deposit_only(&p, &carol, true, ONE);
     let dave = env.user();
     env.deposit_only(&p, &dave, false, ONE);
-    let cash_before = env.balance(&p.pool_cash);
+    let usdc_before = env.balance(&p.pool_usdc);
+    let expected = merge_output(&mut env, ONE);
     env.merge(&p).unwrap();
-    assert_eq!(env.balance(&p.pool_cash), cash_before + ONE);
-    assert_eq!(CASH_MINT, env.token_account_info(&p.pool_cash).0);
+    assert_eq!(env.balance(&p.pool_usdc), usdc_before + expected);
+    assert_eq!(USDC_MINT, env.token_account_info(&p.pool_usdc).0);
 }
 
 #[test]

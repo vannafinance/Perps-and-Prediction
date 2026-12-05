@@ -1,10 +1,11 @@
 //! The pool's assumptions about the programs it calls, checked against their real bytecode: World's deployed prediCt
-//! and its three live markets (plus two markets World had already resolved on mainnet).
+//! and its three live markets (plus two markets World had already resolved on mainnet), and the live CASH/USDC route
+//! through Jupiter and Orca.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
 use outcome_yield_pool::interface::predict::GROUP_DISCRIMINATOR;
-use outcome_yield_pool::state::{PoolError, CASH_MINT, PREDICT_PROGRAM_ID};
+use outcome_yield_pool::state::{PoolError, CASH_MINT, JUPITER_PROGRAM_ID, PREDICT_PROGRAM_ID};
 use solana_account::Account;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
@@ -39,6 +40,28 @@ fn live_split_and_merge_are_fee_free_at_par_on_every_market() {
     }
 }
 
+#[test]
+fn live_whirlpool_swaps_cash_and_usdc_both_ways_near_par() {
+    let mut env = Env::bare();
+    let sell = env.quote(true, 1_000 * ONE);
+    let buy = env.quote(false, 1_000 * ONE);
+    // A stable pair: selling CASH pays its fee, buying CASH with USDC lands at or above par. The pool's merges rely on
+    // the first staying inside the keeper's allowance and its redemptions on the second staying at par or better.
+    assert!(
+        sell < 1_000 * ONE && 1_000 * ONE - sell <= 1_000 * ONE * KEEPER_LOSS_BPS as u64 / 10_000,
+        "sold for {sell}"
+    );
+    assert!(buy >= 1_000 * ONE, "bought {buy}");
+}
+
+#[test]
+fn jupiter_and_the_whirlpool_program_are_the_snapshotted_ones() {
+    let env = Env::bare();
+    for program in [JUPITER_PROGRAM_ID, WHIRLPOOL_PROGRAM, PREDICT_PROGRAM_ID] {
+        assert!(env.svm.get_account(&program).is_some_and(|a| a.executable), "{program} missing");
+    }
+}
+
 /* WORLD GROUPS */
 
 // A market inside a World Group shares the Group's CASH vault, and prediCt's merge must then be signed for by the
@@ -63,7 +86,8 @@ fn hand_vault_to(env: &mut Env, p: &Pool, group: &Pubkey) {
 
 fn merge_in(env: &mut Env, p: &Pool, group: Option<Pubkey>) -> litesvm::types::TransactionResult {
     let keeper = env.keeper.insecure_clone();
-    let ix = env.merge_ix_in(p, &keeper.pubkey(), u64::MAX, group);
+    let route = env.merge_route(p, RouteKind::Direct);
+    let ix = env.merge_ix_in(p, &keeper.pubkey(), route, u64::MAX, group);
     env.send_as(&keeper, &[ix])
 }
 

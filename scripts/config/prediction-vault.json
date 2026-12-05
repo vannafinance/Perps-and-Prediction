@@ -1,4 +1,6 @@
 {
+  "keeper": "admin",
+  "maxSwapLossBps": 10,
   "markets": {
     "jac-jaguars": {"market": "HTX1g6exzFFHnoPypBCT3Xr7H7LFNom8jZhjZdo3PMZk", "title": "NE Patriots vs JAC Jaguars: JAC Jaguars"},
     "miami": {"market": "BpaizvwfmCCraJJpFvsSCxPXAigULktom9FoiKiYyJJf", "title": "Columbus vs Miami: Miami"},

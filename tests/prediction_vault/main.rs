@@ -1,4 +1,4 @@
-//! The Prediction Earn Vault (`outcome_yield_pool`) against World's prediCt, laid out like the
+//! The Prediction Earn Vault (`outcome_yield_pool`) against World and Jupiter, laid out like the
 //! Solidity pool's Foundry suite (`solidity_yield_vault/test`):
 //!
 //! - `base`: the shared fixture (Solidity: `Base.t.sol`);
@@ -6,14 +6,16 @@
 //!   Solidity formulas;
 //! - `integration`: one file per behaviour, each a scenario on the real programs (Solidity: `test/integration`).
 //!
-//! Everything runs as real bytecode in LiteSVM: the vault from `target/deploy` (build it first), next to a mainnet
-//! snapshot of World's prediCt with three live markets (`tests/fixtures/prediction/world`).
+//! Everything runs as real bytecode in LiteSVM: the vault from `target/deploy` (build it first), next to mainnet
+//! snapshots of World's prediCt with three live markets, and of Jupiter, Orca and the CASH/USDC whirlpool
+//! (`tests/fixtures/prediction`).
 //!
 //! cargo test --manifest-path tests/Cargo.toml --test prediction_vault
 
 mod base;
 
 mod unit {
+    mod loss_budget;
     mod shares_math;
 }
 
@@ -22,8 +24,10 @@ mod integration {
     mod deferred_merge;
     mod deposit;
     mod factory;
+    mod keeper_cycle;
     mod market_isolation;
     mod redeem;
+    mod swap_guards;
     mod transfer;
     mod world_live;
 }

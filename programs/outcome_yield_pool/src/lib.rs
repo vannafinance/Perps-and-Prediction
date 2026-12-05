@@ -2,8 +2,9 @@
 //! Solidity `OutcomeYieldPool` (`solidity_yield_vault/`), with the same par identity, share math and rounding.
 //!
 //! World's prediCt program enforces `1 YES + 1 NO <-> 1 CASH` exactly through `split` / `merge`, and only CASH buys
-//! into a market. Deposited YES and NO tokens are matched into complete sets and merged into CASH, which the pool
-//! holds. Redemptions pay dangling tokens first; on a shortfall they split the pool's CASH into fresh pairs.
+//! into a market. Deposited YES and NO tokens are matched into complete sets and merged into CASH, which Jupiter swaps
+//! into USDC the pool holds. Redemptions pay dangling tokens first; on a shortfall they swap USDC back into CASH and
+//! split it into fresh pairs. USDC counts at par with CASH, and every swap is checked against par.
 //!
 //! | Solidity                               | here                                                     |
 //! |----------------------------------------|----------------------------------------------------------|
@@ -12,6 +13,7 @@
 //! | `interface/IOutcomeYieldPool*.sol`     | this file (the instructions), `state.rs` (errors, events)|
 //! | `libraries/SharesMathLib.sol`          | `libraries/shares_math.rs`                               |
 //! | `interface/IConditionalTokens.sol`     | `interface/predict.rs` (World's prediCt)                 |
+//! | none: collateral is the vault's asset  | `interface/jupiter.rs` (CASH <-> USDC)                   |
 //! | ERC-6909 share ledger                  | two Token-2022 share mints per pool                      |
 
 #![allow(unexpected_cfgs)]
@@ -35,8 +37,8 @@ pub mod outcome_yield_pool {
     /* FACTORY */
 
     /// Creates the config. Only the program's upgrade authority may call it, once.
-    pub fn initialize_config(ctx: Context<InitializeConfig>) -> Result<()> {
-        factory::initialize_config(ctx)
+    pub fn initialize_config(ctx: Context<InitializeConfig>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
+        factory::initialize_config(ctx, keeper, max_swap_loss_bps)
     }
 
     /// Proposes `new_admin`; the handover completes when that key calls `accept_admin`. `Pubkey::default()` withdraws
@@ -47,6 +49,11 @@ pub mod outcome_yield_pool {
 
     pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
         factory::accept_admin(ctx)
+    }
+
+    /// Sets the keeper and how far below par its merges may swap, at most `MAX_SWAP_LOSS_BPS_CAP`.
+    pub fn set_swap_policy(ctx: Context<AdminOnly>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
+        factory::set_swap_policy(ctx, keeper, max_swap_loss_bps)
     }
 
     /// Lets a CASH-collateralised World market get a pool.
@@ -70,11 +77,16 @@ pub mod outcome_yield_pool {
         pool::deposit(ctx, is_yes, amount)
     }
 
-    pub fn merge(ctx: Context<Merge>, max_sets: u64) -> Result<()> {
-        pool::merge(ctx, max_sets)
+    pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_sets: u64) -> Result<()> {
+        pool::merge(ctx, swap_data, max_sets)
     }
 
-    pub fn redeem(ctx: Context<RedeemOutcome>, is_yes: bool, shares: u64) -> Result<()> {
-        pool::redeem(ctx, is_yes, shares)
+    pub fn redeem<'info>(
+        ctx: Context<'info, RedeemOutcome<'info>>,
+        is_yes: bool,
+        shares: u64,
+        swap_data: Vec<u8>,
+    ) -> Result<()> {
+        pool::redeem(ctx, is_yes, shares, swap_data)
     }
 }

@@ -1,10 +1,10 @@
-//! Config, market allowlist and pool creation.
+//! Config, market allowlist, swap policy and pool creation.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
 use outcome_yield_pool::state::Config;
 use outcome_yield_pool::state::PoolError;
-use outcome_yield_pool::state::CASH_MINT;
+use outcome_yield_pool::state::{CASH_MINT, MAX_SWAP_LOSS_BPS_CAP, SWAP_DUST_UNITS, USDC_MINT};
 use solana_signer::Signer;
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
 
@@ -24,13 +24,16 @@ fn create_pool_records_the_market_identity() {
     assert_eq!(s.no_mint, p.market.no_mint);
     assert_eq!(s.market_cash_vault, p.market.cash_vault);
     assert_eq!(s.pool_cash, p.pool_cash);
+    assert_eq!(s.pool_usdc, p.pool_usdc);
 }
 
 #[test]
 fn pool_token_accounts_are_owned_by_the_pool_under_the_right_programs() {
     let env = Env::new();
     let p = env.pool;
-    for (account, program) in [(p.pool_cash, TOKEN_2022), (p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022)] {
+    for (account, program) in
+        [(p.pool_cash, TOKEN_2022), (p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022), (p.pool_usdc, SPL_TOKEN)]
+    {
         let a = env.svm.get_account(&account).unwrap();
         assert_eq!(a.owner, program, "{account}");
         assert_eq!(env.token_account_info(&account).1, p.pool, "{account} is not the pool's");
@@ -69,7 +72,8 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     // and send lamports to any address.
     let griefer = env.user();
     let (_, pool) = env.create_pool_ix(&griefer.pubkey(), &market);
-    let accounts = [(CASH_MINT, TOKEN_2022), (market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022)];
+    let accounts =
+        [(CASH_MINT, TOKEN_2022), (market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022), (USDC_MINT, SPL_TOKEN)];
     let ixs: Vec<_> = accounts
         .iter()
         .map(|(mint, program)| create_associated_token_account_idempotent(&griefer.pubkey(), &pool.pool, mint, program))
@@ -84,8 +88,10 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     let (alice, bob) = (env.user(), env.user());
     let shares = env.deposit(&created, &alice, true, 10 * ONE);
     env.deposit(&created, &bob, false, 10 * ONE);
-    assert_eq!(env.invested(&created), 10 * ONE, "merged into CASH");
-    assert_eq!(env.redeem(&created, &alice, true, shares), 10 * ONE, "back in full");
+    assert!(env.invested(&created) > 0, "merged and swapped into USDC");
+    // Back in full, less at most the keeper's swap allowance on the merge.
+    let floor = 10 * ONE * (10_000 - KEEPER_LOSS_BPS as u64) / 10_000 - SWAP_DUST_UNITS;
+    assert!(env.redeem(&created, &alice, true, shares) >= floor);
 }
 
 #[test]
@@ -110,7 +116,7 @@ fn only_admin_can_allow_a_market() {
 fn allow_market_rejects_an_account_predict_does_not_own() {
     let mut env = Env::new();
     let admin = env.admin.insecure_clone();
-    assert_pool_err(env.allow_market_as(&admin, &CASH_MINT), PoolError::NotPredictMarket);
+    assert_pool_err(env.allow_market_as(&admin, &USDC_MINT), PoolError::NotPredictMarket);
 }
 
 #[test]
@@ -176,7 +182,7 @@ fn only_the_proposed_key_can_accept_the_admin_role_and_only_once() {
 fn config_can_only_be_initialized_once() {
     let mut env = Env::new();
     let admin = env.admin.insecure_clone();
-    let ix = Env::initialize_config_ix(&admin.pubkey());
+    let ix = Env::initialize_config_ix(&admin.pubkey(), &admin.pubkey(), 0);
     assert_fails(env.send_as(&admin, &[ix]));
 }
 
@@ -187,10 +193,45 @@ fn only_the_upgrade_authority_can_initialize_the_config() {
     let mut env = Env::bare();
     let squatter = env.user();
     let k = squatter.pubkey();
-    let ix = Env::initialize_config_ix(&k);
+    let ix = Env::initialize_config_ix(&k, &k, 0);
     assert_pool_err(env.send_as(&squatter, &[ix]), PoolError::Unauthorized);
 
     env.initialize_config();
+}
+
+#[test]
+fn config_records_the_keeper_and_its_loss_allowance() {
+    let env = Env::new();
+    let c = config(&env);
+    assert_eq!(c.keeper, env.keeper.pubkey());
+    assert_eq!(c.max_swap_loss_bps, KEEPER_LOSS_BPS);
+    assert_eq!(c.swap_loss_bps(&env.keeper.pubkey()), KEEPER_LOSS_BPS);
+    assert_eq!(c.swap_loss_bps(&env.admin.pubkey()), 0, "nobody but the keeper may lose anything");
+}
+
+#[test]
+fn swap_loss_allowance_is_capped_at_initialization() {
+    let mut env = Env::bare();
+    let admin = env.admin.insecure_clone();
+    let a = admin.pubkey();
+    let ix = Env::initialize_config_ix(&a, &a, MAX_SWAP_LOSS_BPS_CAP + 1);
+    assert_pool_err(env.send_as(&admin, &[ix]), PoolError::InvalidSwapPolicy);
+    let ix = Env::initialize_config_ix(&a, &a, MAX_SWAP_LOSS_BPS_CAP);
+    env.send_as(&admin, &[ix]).unwrap();
+}
+
+#[test]
+fn only_admin_sets_the_swap_policy_and_within_the_cap() {
+    let mut env = Env::new();
+    let admin = env.admin.insecure_clone();
+    let stranger = env.user();
+    let s = stranger.pubkey();
+    assert_pool_err(env.set_swap_policy_as(&stranger, &s, 5), PoolError::Unauthorized);
+    assert_pool_err(env.set_swap_policy_as(&admin, &s, MAX_SWAP_LOSS_BPS_CAP + 1), PoolError::InvalidSwapPolicy);
+
+    env.set_swap_policy_as(&admin, &s, 5).unwrap();
+    let c = config(&env);
+    assert_eq!((c.keeper, c.max_swap_loss_bps), (s, 5));
 }
 
 #[test]

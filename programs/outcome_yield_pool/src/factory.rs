@@ -2,13 +2,16 @@
 //! pool per market. The counterpart of the Solidity `OutcomeYieldPoolFactory`.
 //!
 //! The Solidity factory is permissionless and has no admin: its yield vault takes the collateral as is. Here the config
-//! adds one role, and it cannot move a pool's funds: the admin curates which World markets may get a pool.
+//! adds two roles, each for a World- or Jupiter-specific need, and neither can move a pool's funds: the admin curates
+//! which markets may get a pool and the swap policy, and the keeper may merge slightly below par within each pool's
+//! loss budget.
 
 use crate::interface::predict;
 use crate::program::OutcomeYieldPool;
 use crate::state::*;
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token::Token;
 use anchor_spl::token_2022::Token2022;
 use anchor_spl::token_interface::{Mint, TokenAccount};
 
@@ -29,12 +32,16 @@ pub struct InitializeConfig<'info> {
 
 /// Only the program's upgrade authority can bootstrap the admin. A deployed program is not invocable until the next
 /// slot, so without this check anyone watching the deployment could claim the config first.
-pub fn initialize_config(ctx: Context<InitializeConfig>) -> Result<()> {
+pub fn initialize_config(ctx: Context<InitializeConfig>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
+    require!(max_swap_loss_bps <= MAX_SWAP_LOSS_BPS_CAP, PoolError::InvalidSwapPolicy);
     ctx.accounts.config.set_inner(Config {
         admin: ctx.accounts.admin.key(),
         pending_admin: Pubkey::default(),
+        keeper,
+        max_swap_loss_bps,
         bump: ctx.bumps.config,
     });
+    emit!(SwapPolicySet { keeper, max_swap_loss_bps });
     Ok(())
 }
 
@@ -73,6 +80,16 @@ pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
     config.admin = ctx.accounts.new_admin.key();
     config.pending_admin = Pubkey::default();
     emit!(AdminAccepted { previous, admin: config.admin });
+    Ok(())
+}
+
+/// Sets who may merge at a CASH -> USDC price below par, and by how much. Capped, so no configuration lets the keeper
+/// lose more than `MAX_SWAP_LOSS_BPS_CAP` of a merge.
+pub fn set_swap_policy(ctx: Context<AdminOnly>, keeper: Pubkey, max_swap_loss_bps: u16) -> Result<()> {
+    require!(max_swap_loss_bps <= MAX_SWAP_LOSS_BPS_CAP, PoolError::InvalidSwapPolicy);
+    ctx.accounts.config.keeper = keeper;
+    ctx.accounts.config.max_swap_loss_bps = max_swap_loss_bps;
+    emit!(SwapPolicySet { keeper, max_swap_loss_bps });
     Ok(())
 }
 
@@ -130,7 +147,7 @@ pub fn disallow_market(ctx: Context<DisallowMarket>) -> Result<()> {
 
 /* POOLS */
 
-/// The pool's three token accounts are `init_if_needed`: anyone can create an associated token account for any address,
+/// The pool's four token accounts are `init_if_needed`: anyone can create an associated token account for any address,
 /// including a pool PDA that doesn't exist yet, so a plain `init` would let anyone block a market's only pool for the
 /// price of one account. Anchor still checks each one's mint, owner and token program, and only the associated-token
 /// program can create an account at those addresses, so an existing one is always an ordinary account of the pool.
@@ -142,6 +159,8 @@ pub struct CreatePool<'info> {
     pub allowed_market: Box<Account<'info, AllowedMarket>>,
     /// CHECK: parsed and validated by `predict::read_market`.
     pub market: UncheckedAccount<'info>,
+    #[account(address = USDC_MINT @ PoolError::AccountMismatch, mint::token_program = spl_token_program)]
+    pub usdc_mint: Box<InterfaceAccount<'info, Mint>>,
     #[account(address = CASH_MINT @ PoolError::InvalidCollateral, mint::token_program = token_program)]
     pub collateral_mint: Box<InterfaceAccount<'info, Mint>>,
     #[account(mint::token_program = token_program)]
@@ -200,7 +219,16 @@ pub struct CreatePool<'info> {
         associated_token::token_program = token_program
     )]
     pub pool_no: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed,
+        payer = payer,
+        associated_token::mint = usdc_mint,
+        associated_token::authority = pool,
+        associated_token::token_program = spl_token_program
+    )]
+    pub pool_usdc: Box<InterfaceAccount<'info, TokenAccount>>,
     pub token_program: Program<'info, Token2022>,
+    pub spl_token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
@@ -224,6 +252,8 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         pool_cash: a.pool_cash.key(),
         pool_yes: a.pool_yes.key(),
         pool_no: a.pool_no.key(),
+        pool_usdc: a.pool_usdc.key(),
+        loss_budget: LossBudget::default(),
         bump: ctx.bumps.pool,
     };
 

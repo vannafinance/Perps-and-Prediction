@@ -1,10 +1,13 @@
 //! The pool: deposit, merge and redeem. The counterpart of the Solidity `OutcomeYieldPool`, with the same par identity
 //! and share accounting.
 //!
-//! Where the Solidity pool deposits merged collateral straight into its ERC-4626 vault, this one holds the merged CASH,
-//! and a redemption that runs short of dangling tokens splits it back into pairs. What a side holds is its dangling
-//! tokens plus the whole invested balance, exactly as in Solidity.
+//! Where the Solidity pool deposits merged collateral straight into its ERC-4626 vault, this one swaps the merged CASH
+//! into USDC through Jupiter and holds it, and a redemption that runs short of dangling tokens swaps USDC back into
+//! CASH before splitting it. USDC counts at par with CASH, and every swap is checked against par, so the swap never
+//! moves a side's accounting: what a side holds is its dangling tokens plus the whole invested balance, exactly as in
+//! Solidity.
 
+use crate::interface::jupiter::{self, Leg};
 use crate::interface::predict::{self, SetAccounts};
 use crate::interface::token;
 use crate::libraries::shares_math::{checked_add, to_assets_down, to_shares_down};
@@ -121,16 +124,16 @@ pub struct DepositOutcome<'info> {
     /// Receives the shares; its owner is the depositor's chosen recipient.
     #[account(mut, token::mint = share_mint, token::token_program = token_program)]
     pub recipient_shares: Box<InterfaceAccount<'info, TokenAccount>>,
-    /// CHECK: the pool's CASH account, checked by key: the invested balance a price counts.
-    #[account(address = pool.pool_cash @ PoolError::AccountMismatch)]
-    pub pool_cash: UncheckedAccount<'info>,
+    /// CHECK: the pool's USDC account, checked by key: the invested balance a price counts.
+    #[account(address = pool.pool_usdc @ PoolError::AccountMismatch)]
+    pub pool_usdc: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
 /// Credits `amount` outcome tokens of one side and mints that side's shares, priced against the side as it stood
 /// before they arrived. Unlike the Solidity pool it does not merge: Solana cannot catch a failed CPI, so a merge here
-/// would let a refusing prediCt merge block deposits. Append `merge` to the same transaction to rebalance, or leave it
-/// out to defer the merge.
+/// would let a refusing swap block deposits, and the merge's swap route is built off-chain anyway. Append `merge` to
+/// the same transaction to rebalance, or leave it out to defer the merge.
 pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Result<()> {
     let a = &ctx.accounts;
     let pool = &a.pool;
@@ -138,7 +141,7 @@ pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Resul
 
     // Price against the side as it stood before these tokens arrived.
     let dangling_before = token::amount(&a.pool_outcome)?;
-    let total_assets_before = checked_add(dangling_before, token::amount(&a.pool_cash)?)?;
+    let total_assets_before = checked_add(dangling_before, token::amount(&a.pool_usdc)?)?;
     let total_shares = a.share_mint.supply;
 
     let token_program = a.token_program.to_account_info();
@@ -182,24 +185,38 @@ pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Resul
 
 #[derive(Accounts)]
 pub struct Merge<'info> {
-    /// Anyone: a merge exchanges complete sets for CASH at par, so it cannot move value between holders.
+    /// Anyone. The config's keeper alone may accept a CASH -> USDC price below par.
     pub caller: Signer<'info>,
-    /// Writable because prediCt requires its `merge` signer to be.
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    /// Writable because prediCt requires its `merge` signer to be; the merge also charges its loss budget.
     #[account(mut)]
     pub pool: Box<Account<'info, Pool>>,
     pub predict: PredictAccounts<'info>,
     /// CHECK: the World Group (owner and discriminator checked) that owns the market's CASH vault, for a market inside
     /// a Group; omitted for a standalone market.
     pub group: Option<UncheckedAccount<'info>>,
+    /// CHECK: key checked against `pool.pool_usdc`: where the swap's USDC lands.
+    #[account(mut, address = pool.pool_usdc @ PoolError::AccountMismatch)]
+    pub pool_usdc: UncheckedAccount<'info>,
+    /// CHECK: key checked against `JUPITER_PROGRAM_ID`.
+    pub jupiter_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
-/// Merges up to `max_sets` of the complete sets the pool holds into CASH through prediCt, which the pool holds
+/// Merges up to `max_sets` of the complete sets the pool holds into CASH through prediCt and swaps exactly that CASH
+/// into USDC with the caller's Jupiter route (`swap_data`, route accounts in `remaining_accounts`), which the pool holds
 /// (Solidity: `mergeAndDeposit`). A no-op when there is no complete set or `max_sets` is 0. Pass `u64::MAX` to merge
-/// them all; a smaller `max_sets` merges part of them, and the sets left over stay as they were. A market whose CASH
-/// vault belongs to a World Group passes the Group.
-pub fn merge(ctx: Context<Merge>, max_sets: u64) -> Result<()> {
-    let a = &ctx.accounts;
+/// them all; a smaller `max_sets` lets a backlog larger than one route can swap be merged in parts, and the sets left
+/// over stay as they were. A market whose CASH vault belongs to a World Group passes the Group.
+///
+/// The pool counts USDC at par, so the swap must return at least one USDC per CASH merged, less `SWAP_DUST_UNITS` of fee
+/// rounding. Only the config's keeper may accept less, by at most `max_swap_loss_bps`: anyone else could route the swap
+/// through a venue they price and keep the difference, at the expense of both sides. Whatever a merge loses beyond the
+/// fee rounding is charged to the pool's loss budget, which refuses the merge once below-par merges have cost the pool
+/// `MERGE_LOSS_BUDGET_BPS` within its refill window.
+pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_sets: u64) -> Result<()> {
+    let a = &mut *ctx.accounts;
     a.predict.validate(&a.pool)?;
     // Who signs for the CASH vault decides which prediCt merge applies: the market itself, or its World Group.
     let vault_owner = predict::token_account_owner(&a.predict.market_cash_vault)?;
@@ -227,6 +244,10 @@ pub fn merge(ctx: Context<Merge>, max_sets: u64) -> Result<()> {
     let pool_info = a.pool.to_account_info();
     let token_program = a.token_program.to_account_info();
 
+    // The pool's assets as this merge finds them, in CASH units: everything already invested plus the sets it merges.
+    // Every holder's side holds at least this much, so a loss measured against it is at least each holder's share.
+    let assets = checked_add(token::amount(&a.pool_usdc)?, complete_sets)?;
+
     let cash_before = token::amount(&a.predict.pool_cash)?;
     let set = a.predict.set_accounts(&pool_info, &token_program);
     match &group {
@@ -236,7 +257,38 @@ pub fn merge(ctx: Context<Merge>, max_sets: u64) -> Result<()> {
     let cash_after = token::amount(&a.predict.pool_cash)?;
     require!(cash_after.checked_sub(cash_before) == Some(complete_sets), PoolError::MergeAmountMismatch);
 
-    emit!(state::Merge { pool: pool_key, caller, complete_sets });
+    // Swap exactly the merged CASH, so CASH that was already idle is not swept in.
+    let swap = jupiter::swap(
+        &a.jupiter_program,
+        ctx.remaining_accounts,
+        swap_data,
+        &pool_info,
+        signer,
+        Leg { account: a.predict.pool_cash.as_ref(), mint: CASH_MINT },
+        Leg { account: a.pool_usdc.as_ref(), mint: USDC_MINT },
+    )?;
+    require!(swap.amount_in == complete_sets, PoolError::SwapAmountMismatch);
+    let loss_bps = a.config.swap_loss_bps(&caller) as u128;
+    let min_out = ((complete_sets as u128 * (BASIS_POINTS as u128 - loss_bps) / BASIS_POINTS as u128) as u64)
+        .saturating_sub(SWAP_DUST_UNITS);
+    require!(swap.amount_out >= min_out, PoolError::SwapBelowMinimum);
+
+    // What the swap cost against par, beyond the fee rounding every swap is forgiven. Only the keeper's allowance lets
+    // a merge lose that, and the pool's budget caps how much it may lose in total.
+    let loss = complete_sets.saturating_sub(swap.amount_out).saturating_sub(SWAP_DUST_UNITS);
+    let budget = &mut a.pool.loss_budget;
+    if loss > 0 {
+        budget.charge(loss, assets, Clock::get()?.unix_timestamp)?;
+    }
+
+    emit!(state::Merge {
+        pool: pool_key,
+        caller,
+        complete_sets,
+        usdc_received: swap.amount_out,
+        loss,
+        loss_budget_used_ppb: budget.used_ppb,
+    });
     Ok(())
 }
 
@@ -260,24 +312,40 @@ pub struct RedeemOutcome<'info> {
     )]
     pub recipient_outcome: Box<InterfaceAccount<'info, TokenAccount>>,
     pub predict: PredictAccounts<'info>,
+    /// CHECK: key checked against `pool.pool_usdc`: what a shortfall is swapped from.
+    #[account(mut, address = pool.pool_usdc @ PoolError::AccountMismatch)]
+    pub pool_usdc: UncheckedAccount<'info>,
+    /// CHECK: key checked against `JUPITER_PROGRAM_ID` when a swap is needed.
+    pub jupiter_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
 /// Burns `shares` of one side and pays out that side's outcome tokens (Solidity: `redeem`). Pays from dangling tokens
-/// first. On a shortfall it splits exactly the missing amount of the pool's CASH into fresh YES/NO pairs. The other half
-/// of each pair stays in the pool as the opposite side's dangling tokens, so that side keeps its assets.
-pub fn redeem(ctx: Context<RedeemOutcome>, is_yes: bool, shares: u64) -> Result<()> {
+/// first. On a shortfall it swaps the pool's USDC into CASH with the caller's Jupiter route (`swap_data`,
+/// accounts in `remaining_accounts`; ignored when no swap is needed) and splits the CASH into fresh YES/NO pairs. The
+/// other half of each pair stays in the pool as the opposite side's dangling tokens, so that side keeps its assets.
+///
+/// The swap must return at least one CASH per USDC, less `SWAP_DUST_UNITS` of fee rounding. The pool counts USDC at par,
+/// so a worse price would take the difference from both sides' holders and hand it to whoever priced the route. If the
+/// rounding leaves the split short of the shortfall, the redeemer is paid what it produced: at most `SWAP_DUST_UNITS`
+/// under `assets`. Callers route exactly the shortfall; the last holder of a side cannot route more than the pool has.
+pub fn redeem<'info>(
+    ctx: Context<'info, RedeemOutcome<'info>>,
+    is_yes: bool,
+    shares: u64,
+    swap_data: Vec<u8>,
+) -> Result<()> {
     let a = &ctx.accounts;
     let pool = &a.pool;
     require!(shares > 0, PoolError::ZeroAmount);
     a.predict.validate(pool)?;
     let pool_info = pool.to_account_info();
 
-    // Each unit of invested CASH splits back into one token of this side, so the side's assets are its dangling tokens
+    // Each unit of invested USDC splits back into one token of this side, so the side's assets are its dangling tokens
     // plus the whole invested balance.
     let pool_outcome = a.predict.pool_outcome(is_yes);
     let dangling = token::amount(pool_outcome)?;
-    let total_assets = checked_add(dangling, token::amount(&a.predict.pool_cash)?)?;
+    let total_assets = checked_add(dangling, token::amount(&a.pool_usdc)?)?;
     let assets = to_assets_down(shares, total_assets, a.share_mint.supply)?;
 
     // Token-2022 runs the authorization: the signer must own the share account or be its delegate for `shares`.
@@ -294,14 +362,35 @@ pub fn redeem(ctx: Context<RedeemOutcome>, is_yes: bool, shares: u64) -> Result<
     let seeds = pool.seeds(&bump);
     let signer = &[&seeds[..]];
 
-    // Only split when the dangling tokens cannot cover the payout. The opposite side needs no bookkeeping: the split
-    // physically mints its tokens, at the instant it mints them. `assets` never exceeds the side's total, so the pool
-    // always holds the CASH a shortfall needs.
-    let cash_split = assets.saturating_sub(dangling);
-    if cash_split > 0 {
-        a.predict.set_accounts(&pool_info, &token_program).split(cash_split, signer)?;
+    // Only swap when the dangling tokens cannot cover the payout. The opposite side needs no bookkeeping: the
+    // split physically mints its tokens, at the instant it mints them.
+    let (mut usdc_swapped, mut cash_received) = (0, 0);
+    if dangling < assets {
+        let shortfall = assets - dangling;
+        let usdc_in = jupiter::declared_in_amount(&swap_data)?;
+        let slack = (shortfall as u128 * SWAP_SLACK_PPM as u128 / 1_000_000) as u64 + SWAP_SLACK_UNITS;
+        require!(usdc_in >= shortfall && usdc_in - shortfall <= slack, PoolError::SwapAmountMismatch);
+
+        let swap = jupiter::swap(
+            &a.jupiter_program,
+            ctx.remaining_accounts,
+            swap_data,
+            &pool_info,
+            signer,
+            Leg { account: a.pool_usdc.as_ref(), mint: USDC_MINT },
+            Leg { account: a.predict.pool_cash.as_ref(), mint: CASH_MINT },
+        )?;
+        require!(swap.amount_out >= swap.amount_in.saturating_sub(SWAP_DUST_UNITS), PoolError::SwapBelowMinimum);
+        (usdc_swapped, cash_received) = (swap.amount_in, swap.amount_out);
+
+        // Split the whole CASH balance, which is this pool's by construction. Anything the swap returned above the
+        // shortfall becomes extra pairs, shared by both sides.
+        let cash = token::amount(&a.predict.pool_cash)?;
+        a.predict.set_accounts(&pool_info, &token_program).split(cash, signer)?;
     }
 
+    // Everything the split produced is this side's to pay; only the swap's fee rounding can leave it under `assets`.
+    let assets = assets.min(token::amount(pool_outcome)?);
     if assets > 0 {
         token::transfer_checked(
             &token_program,
@@ -322,7 +411,8 @@ pub fn redeem(ctx: Context<RedeemOutcome>, is_yes: bool, shares: u64) -> Result<
         to: a.recipient_outcome.owner,
         shares,
         assets,
-        cash_split,
+        usdc_swapped,
+        cash_received,
     });
     Ok(())
 }
