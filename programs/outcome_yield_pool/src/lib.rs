@@ -1,8 +1,9 @@
 //! Pools the idle YES/NO outcome tokens of World (world.xyz) prediction markets: the Solana port of the
-//! Solidity `OutcomeYieldPool` (`solidity_yield_vault/`), with the same share math and rounding.
+//! Solidity `OutcomeYieldPool` (`solidity_yield_vault/`), with the same par identity, share math and rounding.
 //!
-//! Every allowed World market gets one pool with two sides. Depositing YES or NO tokens mints shares of that side,
-//! priced against the tokens the side already holds; redeeming burns them for the side's tokens.
+//! World's prediCt program enforces `1 YES + 1 NO <-> 1 CASH` exactly through `split` / `merge`, and only CASH buys
+//! into a market. Deposited YES and NO tokens are matched into complete sets and merged into CASH, which the pool
+//! holds. Redemptions pay dangling tokens first; on a shortfall they split the pool's CASH into fresh pairs.
 //!
 //! | Solidity                               | here                                                     |
 //! |----------------------------------------|----------------------------------------------------------|
@@ -67,6 +68,10 @@ pub mod outcome_yield_pool {
 
     pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Result<()> {
         pool::deposit(ctx, is_yes, amount)
+    }
+
+    pub fn merge(ctx: Context<Merge>, max_sets: u64) -> Result<()> {
+        pool::merge(ctx, max_sets)
     }
 
     pub fn redeem(ctx: Context<RedeemOutcome>, is_yes: bool, shares: u64) -> Result<()> {

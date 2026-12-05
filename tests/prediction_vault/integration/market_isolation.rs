@@ -1,4 +1,4 @@
-//! Pools never reach each other's funds.
+//! Pools never reach each other's funds, even though every pool merges and splits through the same prediCt.
 
 use crate::base::*;
 use outcome_yield_pool::state::PoolError;
@@ -15,6 +15,7 @@ fn deposits_in_one_market_do_not_move_another() {
 
     assert_eq!(env.total_assets(&b, true), 0);
     assert_eq!(env.total_assets(&b, false), 0);
+    assert_eq!(env.invested(&b), 0);
 }
 
 #[test]
@@ -28,10 +29,25 @@ fn a_pool_cannot_be_driven_with_another_pools_accounts() {
     env.deposit(&b, &bob, true, 10 * ONE);
 
     let owner = alice.pubkey();
-    for (from, to) in [(a.pool_yes, b.pool_yes), (a.yes_share_mint, b.yes_share_mint)] {
+    for (from, to) in [(a.pool_yes, b.pool_yes), (a.pool_cash, b.pool_cash)] {
         let ix = env.redeem_ix(&a, &owner, &owner, true, shares, &owner);
         assert_pool_err(env.send_as(&alice, &[swap_account(ix, &from, &to)]), PoolError::AccountMismatch);
     }
+}
+
+#[test]
+fn merge_cannot_be_pointed_at_another_markets_tokens() {
+    let mut env = Env::new();
+    let a = env.pool;
+    let b = env.create_market_and_pool();
+    let (alice, bob) = (env.user(), env.user());
+    env.deposit_only(&b, &alice, true, ONE);
+    env.deposit_only(&b, &bob, false, ONE);
+
+    let keeper = env.keeper.insecure_clone();
+    let ix = env.merge_ix(&a, &keeper.pubkey());
+    let ix = swap_account(ix, &a.market.market, &b.market.market);
+    assert_pool_err(env.send_as(&keeper, &[ix]), PoolError::NotPredictMarket);
 }
 
 #[test]

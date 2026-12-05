@@ -50,6 +50,12 @@ pub enum PoolError {
     ZeroAmount,
     #[msg("Deposit is too small to mint a share")]
     ZeroShares,
+    #[msg("Market's CASH vault belongs to a World Group; pass the Group")]
+    MarketInGroup,
+    #[msg("Group does not own the market's CASH vault")]
+    GroupMismatch,
+    #[msg("prediCt merge returned a different amount of CASH than it burned")]
+    MergeAmountMismatch,
     #[msg("Arithmetic overflow")]
     MathOverflow,
 }
@@ -101,6 +107,14 @@ pub struct Deposit {
 }
 
 #[event]
+pub struct Merge {
+    pub pool: Pubkey,
+    pub caller: Pubkey,
+    /// Complete sets merged, `min(YES, NO, max_sets)`: the CASH the pool now holds for them.
+    pub complete_sets: u64,
+}
+
+#[event]
 pub struct Redeem {
     pub pool: Pubkey,
     pub is_yes: bool,
@@ -111,6 +125,9 @@ pub struct Redeem {
     pub to: Pubkey,
     pub shares: u64,
     pub assets: u64,
+    /// CASH split into fresh pairs to cover a shortfall of dangling tokens; zero when the dangling tokens covered the
+    /// redemption.
+    pub cash_split: u64,
 }
 
 /* ACCOUNTS */
@@ -148,10 +165,12 @@ pub struct Pool {
     /// Read from the prediCt Market once at creation. Its collateral is always `CASH_MINT`.
     pub yes_mint: Pubkey,
     pub no_mint: Pubkey,
+    pub market_cash_vault: Pubkey,
     /// This pool's share mints, one per side. Mint authority is the pool.
     pub yes_share_mint: Pubkey,
     pub no_share_mint: Pubkey,
-    /// The pool's own associated token accounts, one per side.
+    /// The pool's own associated token accounts.
+    pub pool_cash: Pubkey,
     pub pool_yes: Pubkey,
     pub pool_no: Pubkey,
     pub bump: u8,

@@ -126,12 +126,14 @@ fn the_recipient_redeems_the_full_deposit() {
     assert_eq!(env.outcome_of(&p, &bob.pubkey(), true), amount);
 }
 
-/// Alice holds YES shares of `amount` YES tokens in the pool.
-fn held_position(amount: u64) -> (Env, Pool, Keypair, Keypair, u64) {
+/// Alice holds YES shares of a fully invested position (Carol's NO matched it, the keeper merged it).
+fn invested_position(amount: u64) -> (Env, Pool, Keypair, Keypair, u64) {
     let mut env = Env::new();
     let p = env.pool;
-    let (alice, bob) = (env.user(), env.user());
+    let (alice, bob, carol) = (env.user(), env.user(), env.user());
     let shares = env.deposit(&p, &alice, true, amount);
+    env.deposit(&p, &carol, false, amount);
+    assert_eq!(env.dangling(&p, true), 0, "fully merged");
     (env, p, alice, bob, shares)
 }
 
@@ -139,27 +141,27 @@ fn held_position(amount: u64) -> (Env, Pool, Keypair, Keypair, u64) {
 fn the_recipient_exits_exactly_as_the_sender_would_have() {
     // The same pool state twice, so the two exits can be compared: a transfer moves the whole claim, unchanged.
     let amount = 25 * ONE;
-    let (mut a, p, alice, _, shares) = held_position(amount);
+    let (mut a, p, alice, _, shares) = invested_position(amount);
     let by_sender = a.redeem(&p, &alice, true, shares);
 
-    let (mut b, p, alice, bob, shares) = held_position(amount);
+    let (mut b, p, alice, bob, shares) = invested_position(amount);
     b.transfer(&alice, &p.yes_share_mint, &bob.pubkey(), shares).unwrap();
     let by_recipient = b.redeem(&p, &bob, true, shares);
 
     assert_eq!(by_recipient, by_sender);
-    assert_eq!(by_sender, amount, "the position exits at par");
+    assert_eq!(by_sender, amount, "a fully merged position exits at par");
 }
 
 #[test]
 fn a_transfer_is_never_worse_than_redeeming_and_depositing_again() {
-    // Solidity: `testTransferMatchesRedeemThenDeposit`. The redemption pays and the deposit prices at par, so the two
-    // paths are identical, as there.
+    // Solidity: `testTransferMatchesRedeemThenDeposit`. The redemption splits the pool's CASH at par and the deposit
+    // prices at par, so the two paths are identical, as there.
     let amount = 25 * ONE;
-    let (mut a, p, alice, bob, shares) = held_position(amount);
+    let (mut a, p, alice, bob, shares) = invested_position(amount);
     a.transfer(&alice, &p.yes_share_mint, &bob.pubkey(), shares).unwrap();
     let transferred = a.redeem(&p, &bob, true, shares);
 
-    let (mut b, p, alice, bob, shares) = held_position(amount);
+    let (mut b, p, alice, bob, shares) = invested_position(amount);
     let (owner, to) = (alice.pubkey(), bob.pubkey());
     let tokens = b.try_redeem_as(&p, &alice, &owner, true, shares, &to).unwrap();
     let round_trip_shares = b.try_deposit_as(&p, &bob, true, tokens, &to).unwrap();

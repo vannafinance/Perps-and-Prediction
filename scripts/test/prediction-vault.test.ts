@@ -20,6 +20,7 @@ import { createContext } from "../src/deploy/context";
 import { Mode } from "../src/deploy/run";
 import {
   allowedMarketPda,
+  CASH_MINT,
   checkVaultConfig,
   configPda,
   createVaultContext,
@@ -103,11 +104,11 @@ test("the vault deploys from config/prediction-vault.json, every market gets its
     const pool: any = await (vault.vault.account as any).pool.fetch(a.pool);
     assert.ok(pool.market.equals(market));
     assert.ok(pool.yesMint.equals(view.yesMint) && pool.noMint.equals(view.noMint), `${name} outcome mints`);
-    for (const key of ["poolYes", "poolNo", "yesShareMint", "noShareMint"] as const) {
+    for (const key of ["poolCash", "poolYes", "poolNo", "yesShareMint", "noShareMint"] as const) {
       assert.ok(pool[key].equals(a[key]), `${name} ${key}`);
       assert.ok(await chain.conn.getAccountInfo(a[key]), `${name} ${key} exists`);
     }
-    assert.ok(a.poolYes.equals(getAssociatedTokenAddressSync(view.yesMint, a.pool, true, TOKEN_2022_PROGRAM_ID)), `${name} YES account`);
+    assert.ok(a.poolCash.equals(getAssociatedTokenAddressSync(CASH_MINT, a.pool, true, TOKEN_2022_PROGRAM_ID)), `${name} CASH account`);
   }
 
   assert.equal((await vaultPlan(vault)).flatMap((p) => p.steps).length, 0, "a second run has nothing to do");

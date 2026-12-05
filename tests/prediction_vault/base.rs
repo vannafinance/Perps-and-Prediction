@@ -28,6 +28,7 @@ use spl_associated_token_account_interface::address::get_associated_token_addres
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
 use spl_token_2022_interface::instruction as token_ix;
 
+use outcome_yield_pool::interface::predict::{MERGE_DISCRIMINATOR, SPLIT_DISCRIMINATOR};
 use outcome_yield_pool::libraries::shares_math::{VIRTUAL_ASSETS, VIRTUAL_SHARES};
 use outcome_yield_pool::state::*;
 
@@ -38,10 +39,6 @@ pub const ATA_PROGRAM: Pubkey = spl_associated_token_account_interface::program:
 pub const SYSTEM_PROGRAM: Pubkey = anchor_lang::solana_program::system_program::ID;
 const COMPUTE_BUDGET: Pubkey = anchor_lang::prelude::pubkey!("ComputeBudget111111111111111111111111111111");
 const LOOKUP_TABLE_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("AddressLookupTab1e1111111111111111111111111");
-
-/// prediCt's `split` and `merge`, which test users mint and burn their YES/NO tokens with.
-pub const SPLIT_DISCRIMINATOR: [u8; 8] = [124, 189, 27, 43, 216, 40, 147, 66];
-pub const MERGE_DISCRIMINATOR: [u8; 8] = [148, 141, 236, 47, 174, 126, 69, 111];
 
 pub const CASH_DECIMALS: u8 = 6;
 /// One whole CASH or outcome token.
@@ -74,6 +71,7 @@ pub struct Pool {
     pub market: Market,
     pub yes_share_mint: Pubkey,
     pub no_share_mint: Pubkey,
+    pub pool_cash: Pubkey,
     pub pool_yes: Pubkey,
     pub pool_no: Pubkey,
 }
@@ -104,8 +102,8 @@ impl Pool {
     }
 
     /// Every token account the pool owns.
-    pub fn token_accounts(&self) -> [Pubkey; 2] {
-        [self.pool_yes, self.pool_no]
+    pub fn token_accounts(&self) -> [Pubkey; 3] {
+        [self.pool_cash, self.pool_yes, self.pool_no]
     }
 }
 
@@ -128,6 +126,8 @@ pub struct Env {
     pub svm: LiteSVM,
     /// Pool config admin, upgrade authority and fee payer.
     pub admin: Keypair,
+    /// Runs the merges, as an off-chain bot would. Merging is permissionless: the program knows nothing of it.
+    pub keeper: Keypair,
     pub pool: Pool,
     pub world: World,
     /// The live markets, in the order `create_market` hands them out.
@@ -278,6 +278,7 @@ impl Env {
 
         let markets = world.markets.clone();
         let admin = funded(&mut svm);
+        let keeper = funded(&mut svm);
         set_upgrade_authority(&mut svm, &outcome_yield_pool::ID, &admin.pubkey());
 
         let blank = Market {
@@ -292,11 +293,21 @@ impl Env {
             market: blank,
             yes_share_mint: Pubkey::default(),
             no_share_mint: Pubkey::default(),
+            pool_cash: Pubkey::default(),
             pool_yes: Pubkey::default(),
             pool_no: Pubkey::default(),
         };
 
-        Env { svm, admin, pool: placeholder, world, markets, next_market: 0, lookup_table: Pubkey::new_unique() }
+        Env {
+            svm,
+            admin,
+            keeper,
+            pool: placeholder,
+            world,
+            markets,
+            next_market: 0,
+            lookup_table: Pubkey::new_unique(),
+        }
     }
 
     pub fn user(&mut self) -> Keypair {
@@ -379,14 +390,18 @@ impl Env {
 
     /* DERIVED ACCOUNTING */
 
-    /// Outcome tokens of one side the pool holds.
+    /// Outcome tokens of one side the pool holds but has not merged.
     pub fn dangling(&self, pool: &Pool, is_yes: bool) -> u64 {
         self.balance(&pool.pool_outcome(is_yes))
     }
 
-    /// A side's assets: the tokens of that side the pool holds.
+    /// The pool's invested balance: the CASH its merges hold.
+    pub fn invested(&self, pool: &Pool) -> u64 {
+        self.balance(&pool.pool_cash)
+    }
+
     pub fn total_assets(&self, pool: &Pool, is_yes: bool) -> u64 {
-        self.dangling(pool, is_yes)
+        self.dangling(pool, is_yes) + self.invested(pool)
     }
 
     pub fn total_shares(&self, pool: &Pool, is_yes: bool) -> u64 {
@@ -417,6 +432,11 @@ impl Env {
         let total = self.total_assets(pool, is_yes) as u128;
         let supply = self.total_shares(pool, is_yes) as u128;
         (shares as u128 * (total + VIRTUAL_ASSETS) / (supply + VIRTUAL_SHARES)) as u64
+    }
+
+    /// CASH a redemption of `shares` must split: the part dangling tokens do not cover.
+    pub fn redemption_shortfall(&self, pool: &Pool, is_yes: bool, shares: u64) -> u64 {
+        self.preview_redeem(pool, is_yes, shares).saturating_sub(self.dangling(pool, is_yes))
     }
 
     /* TOKEN HELPERS */
@@ -625,6 +645,7 @@ impl Env {
             market: *market,
             yes_share_mint,
             no_share_mint,
+            pool_cash: ata(&pool, &CASH_MINT),
             pool_yes: ata(&pool, &market.yes_mint),
             pool_no: ata(&pool, &market.no_mint),
         };
@@ -639,6 +660,7 @@ impl Env {
                 pool,
                 yes_share_mint,
                 no_share_mint,
+                pool_cash: p.pool_cash,
                 pool_yes: p.pool_yes,
                 pool_no: p.pool_no,
                 token_program: TOKEN_2022,
@@ -664,6 +686,20 @@ impl Env {
         self.create_pool(&market).unwrap()
     }
 
+    fn predict_metas(pool: &Pool) -> outcome_yield_pool::accounts::PredictAccounts {
+        outcome_yield_pool::accounts::PredictAccounts {
+            market: pool.market.market,
+            collateral_mint: CASH_MINT,
+            yes_mint: pool.market.yes_mint,
+            no_mint: pool.market.no_mint,
+            market_cash_vault: pool.market.cash_vault,
+            pool_cash: pool.pool_cash,
+            pool_yes: pool.pool_yes,
+            pool_no: pool.pool_no,
+            predict_program: PREDICT_PROGRAM_ID,
+        }
+    }
+
     pub fn deposit_ix(&self, pool: &Pool, depositor: &Pubkey, is_yes: bool, amount: u64, to: &Pubkey) -> Instruction {
         pool_ix(
             outcome_yield_pool::accounts::DepositOutcome {
@@ -674,10 +710,57 @@ impl Env {
                 pool_outcome: pool.pool_outcome(is_yes),
                 share_mint: pool.share_mint(is_yes),
                 recipient_shares: ata(to, &pool.share_mint(is_yes)),
+                pool_cash: pool.pool_cash,
                 token_program: TOKEN_2022,
             },
             outcome_yield_pool::instruction::Deposit { is_yes, amount },
         )
+    }
+
+    /// Complete sets a merge would match right now.
+    pub fn complete_sets(&self, pool: &Pool) -> u64 {
+        self.dangling(pool, true).min(self.dangling(pool, false))
+    }
+
+    /// `merge` of every complete set the pool holds.
+    pub fn merge_ix(&self, pool: &Pool, caller: &Pubkey) -> Instruction {
+        self.merge_ix_max(pool, caller, u64::MAX)
+    }
+
+    /// `merge` of at most `max_sets` complete sets.
+    pub fn merge_ix_max(&self, pool: &Pool, caller: &Pubkey, max_sets: u64) -> Instruction {
+        self.merge_ix_in(pool, caller, max_sets, None)
+    }
+
+    /// `merge` passing `group` as the market's World Group (`None`: a standalone market).
+    pub fn merge_ix_in(&self, pool: &Pool, caller: &Pubkey, max_sets: u64, group: Option<Pubkey>) -> Instruction {
+        pool_ix(
+            outcome_yield_pool::accounts::Merge {
+                caller: *caller,
+                pool: pool.pool,
+                predict: Self::predict_metas(pool),
+                group,
+                token_program: TOKEN_2022,
+            },
+            outcome_yield_pool::instruction::Merge { max_sets },
+        )
+    }
+
+    pub fn merge_as(&mut self, pool: &Pool, caller: &Keypair) -> TransactionResult {
+        let ix = self.merge_ix(pool, &caller.pubkey());
+        self.send_as(caller, &[ix])
+    }
+
+    /// `caller` merges at most `max_sets` complete sets.
+    pub fn merge_part_as(&mut self, pool: &Pool, caller: &Keypair, max_sets: u64) -> TransactionResult {
+        let ix = self.merge_ix_max(pool, &caller.pubkey(), max_sets);
+        self.send_as(caller, &[ix])
+    }
+
+    /// The keeper merges, as it would in production.
+    pub fn merge(&mut self, pool: &Pool) -> TransactionResult {
+        let keeper = self.keeper.insecure_clone();
+        self.merge_as(pool, &keeper)
     }
 
     pub fn redeem_ix(
@@ -695,9 +778,8 @@ impl Env {
                 pool: pool.pool,
                 share_mint: pool.share_mint(is_yes),
                 owner_shares: ata(owner, &pool.share_mint(is_yes)),
-                outcome_mint: pool.outcome_mint(is_yes),
-                pool_outcome: pool.pool_outcome(is_yes),
                 recipient_outcome: ata(to, &pool.outcome_mint(is_yes)),
+                predict: Self::predict_metas(pool),
                 token_program: TOKEN_2022,
             },
             outcome_yield_pool::instruction::Redeem { is_yes, shares },
@@ -725,10 +807,17 @@ impl Env {
         Ok(self.shares_of(pool, to, is_yes) - before)
     }
 
-    /// Mints `amount` of both sides to `user` and deposits one side to `user`. Returns the shares minted.
-    pub fn deposit(&mut self, pool: &Pool, user: &Keypair, is_yes: bool, amount: u64) -> u64 {
+    /// Mints `amount` of both sides to `user` and deposits one side to `user`, without merging.
+    pub fn deposit_only(&mut self, pool: &Pool, user: &Keypair, is_yes: bool, amount: u64) -> u64 {
         self.mint_outcome_tokens(user, &pool.market, amount);
         self.try_deposit_as(pool, user, is_yes, amount, &user.pubkey()).unwrap()
+    }
+
+    /// A deposit as users experience it: credits the deposit, then the keeper rebalances.
+    pub fn deposit(&mut self, pool: &Pool, user: &Keypair, is_yes: bool, amount: u64) -> u64 {
+        let shares = self.deposit_only(pool, user, is_yes, amount);
+        self.merge(pool).unwrap();
+        shares
     }
 
     /// `authority` redeems `shares` from `owner`'s account, paying `to`.

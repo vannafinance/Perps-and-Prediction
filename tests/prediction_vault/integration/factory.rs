@@ -22,13 +22,15 @@ fn create_pool_records_the_market_identity() {
     assert_eq!(s.market, p.market.market);
     assert_eq!(s.yes_mint, p.market.yes_mint);
     assert_eq!(s.no_mint, p.market.no_mint);
+    assert_eq!(s.market_cash_vault, p.market.cash_vault);
+    assert_eq!(s.pool_cash, p.pool_cash);
 }
 
 #[test]
 fn pool_token_accounts_are_owned_by_the_pool_under_the_right_programs() {
     let env = Env::new();
     let p = env.pool;
-    for (account, program) in [(p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022)] {
+    for (account, program) in [(p.pool_cash, TOKEN_2022), (p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022)] {
         let a = env.svm.get_account(&account).unwrap();
         assert_eq!(a.owner, program, "{account}");
         assert_eq!(env.token_account_info(&account).1, p.pool, "{account} is not the pool's");
@@ -67,7 +69,7 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     // and send lamports to any address.
     let griefer = env.user();
     let (_, pool) = env.create_pool_ix(&griefer.pubkey(), &market);
-    let accounts = [(market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022)];
+    let accounts = [(CASH_MINT, TOKEN_2022), (market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022)];
     let ixs: Vec<_> = accounts
         .iter()
         .map(|(mint, program)| create_associated_token_account_idempotent(&griefer.pubkey(), &pool.pool, mint, program))
@@ -82,6 +84,7 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     let (alice, bob) = (env.user(), env.user());
     let shares = env.deposit(&created, &alice, true, 10 * ONE);
     env.deposit(&created, &bob, false, 10 * ONE);
+    assert_eq!(env.invested(&created), 10 * ONE, "merged into CASH");
     assert_eq!(env.redeem(&created, &alice, true, shares), 10 * ONE, "back in full");
 }
 

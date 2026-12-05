@@ -158,6 +158,7 @@ export function poolAccounts(program: PublicKey, market: PublicKey, view: Market
     pool,
     yesShareMint: yesSharesPda(program, pool),
     noShareMint: noSharesPda(program, pool),
+    poolCash: ata(CASH_MINT, TOKEN_2022_PROGRAM_ID),
     poolYes: ata(view.yesMint, TOKEN_2022_PROGRAM_ID),
     poolNo: ata(view.noMint, TOKEN_2022_PROGRAM_ID),
   };
@@ -226,6 +227,7 @@ async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
         pool: a.pool,
         yesShareMint: a.yesShareMint,
         noShareMint: a.noShareMint,
+        poolCash: a.poolCash,
         poolYes: a.poolYes,
         poolNo: a.poolNo,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -296,7 +298,8 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
       console.log(`${name.padEnd(16)} ${allowed ? "allowed" : "not allowed"}, no pool`);
       continue;
     }
-    const [yes, no, outcome, yesShares, noShares] = await Promise.all([
+    const [cash, yes, no, outcome, yesShares, noShares] = await Promise.all([
+      rawBalance(ctx.conn, pool.poolCash),
       rawBalance(ctx.conn, pool.poolYes),
       rawBalance(ctx.conn, pool.poolNo),
       mintOf(ctx.conn, pool.yesMint),
@@ -305,6 +308,7 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
     ]);
     console.log(
       `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market).toBase58()}: ` +
+        `CASH ${units(cash, 6)}, ` +
         `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
         `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}`,
     );

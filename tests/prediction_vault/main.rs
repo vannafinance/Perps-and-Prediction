@@ -19,6 +19,7 @@ mod unit {
 
 mod integration {
     mod authorization;
+    mod deferred_merge;
     mod deposit;
     mod factory;
     mod market_isolation;

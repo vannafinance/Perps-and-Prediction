@@ -130,7 +130,7 @@ pub fn disallow_market(ctx: Context<DisallowMarket>) -> Result<()> {
 
 /* POOLS */
 
-/// The pool's two token accounts are `init_if_needed`: anyone can create an associated token account for any address,
+/// The pool's three token accounts are `init_if_needed`: anyone can create an associated token account for any address,
 /// including a pool PDA that doesn't exist yet, so a plain `init` would let anyone block a market's only pool for the
 /// price of one account. Anchor still checks each one's mint, owner and token program, and only the associated-token
 /// program can create an account at those addresses, so an existing one is always an ordinary account of the pool.
@@ -179,6 +179,14 @@ pub struct CreatePool<'info> {
     #[account(
         init_if_needed,
         payer = payer,
+        associated_token::mint = collateral_mint,
+        associated_token::authority = pool,
+        associated_token::token_program = token_program
+    )]
+    pub pool_cash: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed,
+        payer = payer,
         associated_token::mint = yes_mint,
         associated_token::authority = pool,
         associated_token::token_program = token_program
@@ -210,8 +218,10 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         market: a.market.key(),
         yes_mint: market.yes_mint,
         no_mint: market.no_mint,
+        market_cash_vault: market.cash_vault,
         yes_share_mint: a.yes_share_mint.key(),
         no_share_mint: a.no_share_mint.key(),
+        pool_cash: a.pool_cash.key(),
         pool_yes: a.pool_yes.key(),
         pool_no: a.pool_no.key(),
         bump: ctx.bumps.pool,
