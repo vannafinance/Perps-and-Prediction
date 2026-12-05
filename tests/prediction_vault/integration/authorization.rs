@@ -167,3 +167,17 @@ fn a_grant_from_one_owner_gives_nothing_over_another() {
     let (owner, to) = (alice.pubkey(), bob.pubkey());
     assert_fails(env.try_redeem_as(&p, &bob, &owner, true, alice_shares, &to));
 }
+
+#[test]
+fn an_allowance_does_not_cross_pools() {
+    let mut env = Env::new();
+    let a = env.pool;
+    let b = env.create_market_and_pool();
+    let (alice, bob) = (env.user(), env.user());
+    env.deposit(&a, &alice, true, ONE);
+    let b_shares = env.deposit(&b, &alice, true, ONE);
+    env.approve(&alice, &a.yes_share_mint, &bob.pubkey(), u64::MAX).unwrap();
+    let (owner, to) = (alice.pubkey(), bob.pubkey());
+    assert_fails(env.try_redeem_as(&b, &bob, &owner, true, b_shares, &to));
+    assert_eq!(env.shares_of(&b, &owner, true), b_shares);
+}

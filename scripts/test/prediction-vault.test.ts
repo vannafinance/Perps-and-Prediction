@@ -1,7 +1,8 @@
 /**
  * The Prediction Earn Vault deploy, end to end: World's prediCt and its snapshotted markets
- * (`tests/fixtures/prediction/world`) in the mainnet stand-in, then the vault deployed and its pool created for the
- * market in `config/prediction-vault.json`. The test checks the pool and that a second run finds nothing to do.
+ * (`tests/fixtures/prediction/world`) in the mainnet stand-in, then the vault deployed and set up from
+ * `config/prediction-vault.json`. The test checks that every market gets its pool and that a second run finds nothing
+ * to do.
  *
  *   npm test          (needs the Vanna programs and outcome_yield_pool built: target/deploy/*.so)
  */
@@ -18,7 +19,9 @@ import { loadConfig } from "../src/lib/config";
 import { createContext } from "../src/deploy/context";
 import { Mode } from "../src/deploy/run";
 import {
+  allowedMarketPda,
   checkVaultConfig,
+  configPda,
   createVaultContext,
   LOADER,
   loadVaultConfig,
@@ -72,7 +75,7 @@ async function setUp() {
   return { chain, admin, ctx };
 }
 
-test("the vault deploys from config/prediction-vault.json, its pool is created for the config's market, and a second run has nothing to do", async () => {
+test("the vault deploys from config/prediction-vault.json, every market gets its pool, and a second run has nothing to do", async () => {
   const { chain, admin, ctx } = await setUp();
   const vaultCfg = loadVaultConfig();
   const vault = createVaultContext(vaultCfg, chain.conn, admin);
@@ -80,28 +83,34 @@ test("the vault deploys from config/prediction-vault.json, its pool is created f
   deployVault(chain.svm, program, admin.publicKey);
   assert.ok((await programState(chain.conn, program)).authority?.equals(admin.publicKey));
 
-  // Only the upgrade authority can create the pool, and so pick its market.
+  // Only the upgrade authority can bootstrap the vault's admin.
   await assert.rejects(vaultPlan(createVaultContext(vaultCfg, chain.conn, chain.funded())), /upgrade authority/);
 
+  const markets = Object.keys(vaultCfg.markets).length;
   const first = await vaultPlan(vault);
-  assert.deepEqual(first.map(({ phase, steps }) => [phase, steps.length]), [["pool", 1]]);
+  assert.deepEqual(first.map(({ phase, steps }) => [phase, steps.length]), [["config", 1], ["markets", markets], ["pools", markets]]);
   assert.equal(await run(vault, ctx, SEND), 0);
 
-  const market = new PublicKey(vaultCfg.market);
-  const view = await readMarket(chain.conn, "in the config", market);
-  const a = poolAccounts(program, view);
-  const pool: any = await (vault.vault.account as any).pool.fetch(a.pool);
-  assert.ok(pool.market.equals(market));
-  assert.ok(pool.yesMint.equals(view.yesMint) && pool.noMint.equals(view.noMint), "outcome mints");
-  for (const key of ["poolYes", "poolNo", "yesShareMint", "noShareMint"] as const) {
-    assert.ok(pool[key].equals(a[key]), key);
-    assert.ok(await chain.conn.getAccountInfo(a[key]), `${key} exists`);
+  const config: any = await (vault.vault.account as any).config.fetch(configPda(program));
+  assert.ok(config.admin.equals(admin.publicKey));
+  assert.ok(config.pendingAdmin.equals(PublicKey.default), "no admin handover is open");
+
+  for (const [name, spec] of Object.entries(vaultCfg.markets)) {
+    const market = new PublicKey(spec.market);
+    const view = await readMarket(chain.conn, name, market);
+    assert.ok(await chain.conn.getAccountInfo(allowedMarketPda(program, market)), `${name} is allowed`);
+    const a = poolAccounts(program, market, view);
+    const pool: any = await (vault.vault.account as any).pool.fetch(a.pool);
+    assert.ok(pool.market.equals(market));
+    assert.ok(pool.yesMint.equals(view.yesMint) && pool.noMint.equals(view.noMint), `${name} outcome mints`);
+    for (const key of ["poolYes", "poolNo", "yesShareMint", "noShareMint"] as const) {
+      assert.ok(pool[key].equals(a[key]), `${name} ${key}`);
+      assert.ok(await chain.conn.getAccountInfo(a[key]), `${name} ${key} exists`);
+    }
+    assert.ok(a.poolYes.equals(getAssociatedTokenAddressSync(view.yesMint, a.pool, true, TOKEN_2022_PROGRAM_ID)), `${name} YES account`);
   }
-  assert.ok(a.poolYes.equals(getAssociatedTokenAddressSync(view.yesMint, a.pool, true, TOKEN_2022_PROGRAM_ID)), "YES account");
 
   assert.equal((await vaultPlan(vault)).flatMap((p) => p.steps).length, 0, "a second run has nothing to do");
-  // The pool serves one market: a config naming another is refused, not ignored.
-  await assert.rejects(vaultPlan(createVaultContext({ market: PublicKey.unique().toBase58() }, chain.conn, admin)), /pool is for market/);
 
   await vaultStatus(vault);
 });
@@ -109,6 +118,7 @@ test("the vault deploys from config/prediction-vault.json, its pool is created f
 test("the vault config is checked before anything is sent", () => {
   const cfg = loadVaultConfig();
   checkVaultConfig(cfg);
-  assert.throws(() => checkVaultConfig({ ...cfg, market: "not-a-key" }));
-  assert.throws(() => checkVaultConfig({} as any), /names no market/);
+  const [first] = Object.values(cfg.markets);
+  assert.throws(() => checkVaultConfig({ ...cfg, markets: { a: first, b: first } }), /listed twice/);
+  assert.throws(() => checkVaultConfig({ ...cfg, markets: { a: { market: "not-a-key" } } }));
 });

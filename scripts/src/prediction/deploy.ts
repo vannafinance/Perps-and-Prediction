@@ -1,9 +1,10 @@
 /**
  * The Prediction Earn Vault (`outcome_yield_pool`) deploy: the counterpart of the Solidity pool's `script/Deploy.s.sol`.
  *
- * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here the vault has a single pool, and
- * `run()` creates it for the World market in `config/prediction-vault.json`. Like `npm run deploy`, the step is planned
- * only when the chain differs from the config, so re-running is safe.
+ * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here `run()` makes the chain match
+ * `config/prediction-vault.json` in three phases: the vault's config (its admin), the World markets it accepts,
+ * and one pool per market. Like `npm run deploy`, each step is planned only when the chain differs from the config, so
+ * re-running is safe.
  *
  * Every program constant (ids, mints, seeds, bounds) is read from the vault's IDL (`#[constant]` in `state.rs`), so
  * nothing here restates a value the program defines.
@@ -46,10 +47,9 @@ const MARKET_DETERMINED_SLOT_OFFSET = 176;
 
 /* CONFIG FILE */
 
-/** `config/prediction-vault.json`: the World market the pool is for. */
+/** `config/prediction-vault.json`: the World markets that get a pool. */
 export interface VaultConfig {
-  market: string;
-  title?: string;
+  markets: Record<string, { market: string; title?: string }>;
 }
 
 export function loadVaultConfig(file?: string): VaultConfig {
@@ -59,10 +59,14 @@ export function loadVaultConfig(file?: string): VaultConfig {
   return cfg;
 }
 
-/** Checked before anything reaches a network: the market is a key. */
+/** Checked before anything reaches a network: every market is a key, listed once. */
 export function checkVaultConfig(cfg: VaultConfig): void {
-  if (typeof cfg.market !== "string") throw new Error("the vault config names no market");
-  new PublicKey(cfg.market);
+  const seen = new Set<string>();
+  for (const [name, { market }] of Object.entries(cfg.markets)) {
+    const address = new PublicKey(market).toBase58();
+    if (seen.has(address)) throw new Error(`market ${name} (${address}) is listed twice`);
+    seen.add(address);
+  }
 }
 
 /* CONTEXT AND ACCOUNTS */
@@ -70,7 +74,7 @@ export function checkVaultConfig(cfg: VaultConfig): void {
 export interface VaultCtx {
   cfg: VaultConfig;
   conn: Connection;
-  /** Who signs `create_pool`: the program's upgrade authority, or a multisig the step is exported for. */
+  /** Who signs the admin steps: the keypair, or a multisig the steps are exported for. */
   admin: PublicKey;
   vault: anchor.Program;
 }
@@ -84,7 +88,9 @@ export const vaultId = (ctx: VaultCtx) => ctx.vault.programId;
 
 const pda = (program: PublicKey, ...seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, program)[0];
 
-export const poolPda = (program: PublicKey) => pda(program, vaultSeed("POOL_SEED"));
+export const configPda = (program: PublicKey) => pda(program, vaultSeed("CONFIG_SEED"));
+export const allowedMarketPda = (program: PublicKey, market: PublicKey) => pda(program, vaultSeed("ALLOWED_MARKET_SEED"), market.toBuffer());
+export const poolPda = (program: PublicKey, market: PublicKey) => pda(program, vaultSeed("POOL_SEED"), market.toBuffer());
 export const yesSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("YES_SHARES_SEED"), pool.toBuffer());
 export const noSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("NO_SHARES_SEED"), pool.toBuffer());
 export const programDataPda = (program: PublicKey) => pda(LOADER, program.toBuffer());
@@ -144,9 +150,9 @@ export function upgradeableProgramAccounts(program: PublicKey, authority: Public
 
 const fetchVault = (ctx: VaultCtx, name: string, address: PublicKey): Promise<any> => (ctx.vault.account as any)[name].fetchNullable(address);
 
-/** The pool's accounts, for the market `view` describes. */
-export function poolAccounts(program: PublicKey, view: MarketView) {
-  const pool = poolPda(program);
+/** The accounts of a market's pool. */
+export function poolAccounts(program: PublicKey, market: PublicKey, view: MarketView) {
+  const pool = poolPda(program, market);
   const ata = (mint: PublicKey, tokenProgram: PublicKey) => getAssociatedTokenAddressSync(mint, pool, true, tokenProgram);
   return {
     pool,
@@ -159,50 +165,86 @@ export function poolAccounts(program: PublicKey, view: MarketView) {
 
 /* PHASES */
 
-/** `create_pool` on a fresh program, for the config's market. */
+/** `initialize_config` on a fresh program. */
+async function configSteps(ctx: VaultCtx): Promise<Step[]> {
+  const program = vaultId(ctx);
+  const config = configPda(program);
+  const live = await fetchVault(ctx, "config", config);
+  if (!live) {
+    // Only the upgrade authority may bootstrap the admin, so a stranger cannot claim a freshly deployed vault.
+    const { deployed, authority } = await programState(ctx.conn, program);
+    if (deployed && !authority?.equals(ctx.admin)) {
+      throw new Error(`initialize_config must be signed by the vault's upgrade authority (${authority?.toBase58() ?? "none: the program is immutable"}), not ${ctx.admin.toBase58()}`);
+    }
+    const ix = await ctx.vault.methods
+      .initializeConfig()
+      .accountsPartial({ admin: ctx.admin, config, program, programData: programDataPda(program), systemProgram: SystemProgram.programId })
+      .instruction();
+    return [{ what: `initialize the vault: admin ${ctx.admin.toBase58()}`, ixs: [ix] }];
+  }
+  if (!live.admin.equals(ctx.admin)) throw new Error(`the vault's admin is ${live.admin.toBase58()}; sign with it (--keypair) or build for it (--admin)`);
+  return [];
+}
+
+/** `allow_market` for every market in the config the vault does not accept yet. */
+async function marketSteps(ctx: VaultCtx): Promise<Step[]> {
+  const program = vaultId(ctx);
+  const steps: Step[] = [];
+  for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
+    const market = new PublicKey(spec.market);
+    const allowedMarket = allowedMarketPda(program, market);
+    // Read only what still needs a step: World closes resolved markets, and a closed one must not block a re-run.
+    if (await ctx.conn.getAccountInfo(allowedMarket)) continue;
+    await readMarket(ctx.conn, name, market);
+    const ix = await ctx.vault.methods
+      .allowMarket()
+      .accountsPartial({ admin: ctx.admin, config: configPda(program), market, allowedMarket, systemProgram: SystemProgram.programId })
+      .instruction();
+    steps.push({ what: `allow market ${name}${spec.title ? ` (${spec.title})` : ""}`, ixs: [ix] });
+  }
+  return steps;
+}
+
+/** `create_pool` for every market in the config that has no pool yet. */
 async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
   const program = vaultId(ctx);
-  const market = new PublicKey(ctx.cfg.market);
-  const live = await fetchVault(ctx, "pool", poolPda(program));
-  if (live) {
-    if (!live.market.equals(market)) throw new Error(`the vault's pool is for market ${live.market.toBase58()}, not ${market.toBase58()}`);
-    return [];
+  const steps: Step[] = [];
+  for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
+    const market = new PublicKey(spec.market);
+    if (await ctx.conn.getAccountInfo(poolPda(program, market))) continue;
+    const view = await readMarket(ctx.conn, name, market);
+    const a = poolAccounts(program, market, view);
+    const ix = await ctx.vault.methods
+      .createPool()
+      .accountsPartial({
+        payer: ctx.admin,
+        allowedMarket: allowedMarketPda(program, market),
+        market,
+        collateralMint: CASH_MINT,
+        yesMint: view.yesMint,
+        noMint: view.noMint,
+        pool: a.pool,
+        yesShareMint: a.yesShareMint,
+        noShareMint: a.noShareMint,
+        poolYes: a.poolYes,
+        poolNo: a.poolNo,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    steps.push({ what: `create the ${name} pool ${a.pool.toBase58()}${view.determined ? " (the market is already determined)" : ""}`, ixs: [ix] });
   }
-  // Only the upgrade authority may create the pool, so a stranger cannot pick the market of a freshly deployed vault.
-  const { deployed, authority } = await programState(ctx.conn, program);
-  if (deployed && !authority?.equals(ctx.admin)) {
-    throw new Error(`create_pool must be signed by the vault's upgrade authority (${authority?.toBase58() ?? "none: the program is immutable"}), not ${ctx.admin.toBase58()}`);
-  }
-  const view = await readMarket(ctx.conn, "in the config", market);
-  const a = poolAccounts(program, view);
-  const ix = await ctx.vault.methods
-    .createPool()
-    .accountsPartial({
-      authority: ctx.admin,
-      program,
-      programData: programDataPda(program),
-      market,
-      collateralMint: CASH_MINT,
-      yesMint: view.yesMint,
-      noMint: view.noMint,
-      pool: a.pool,
-      yesShareMint: a.yesShareMint,
-      noShareMint: a.noShareMint,
-      poolYes: a.poolYes,
-      poolNo: a.poolNo,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .instruction();
-  const title = ctx.cfg.title ? ` (${ctx.cfg.title})` : "";
-  const determined = view.determined ? ", which is already determined" : "";
-  return [{ what: `create the pool ${a.pool.toBase58()} for market ${market.toBase58()}${title}${determined}`, ixs: [ix] }];
+  return steps;
 }
 
 /** Every phase's steps, planned against the chain as it is now. */
 export async function vaultPlan(ctx: VaultCtx): Promise<{ phase: string; steps: Step[] }[]> {
-  return [{ phase: "pool", steps: await poolSteps(ctx) }];
+  return [
+    { phase: "config", steps: await configSteps(ctx) },
+    { phase: "markets", steps: await marketSteps(ctx) },
+    { phase: "pools", steps: await poolSteps(ctx) },
+  ];
 }
 
 /**
@@ -234,26 +276,37 @@ const units = (raw: bigint | null | undefined, decimals: number | undefined) => 
   return `${s.slice(0, -decimals)}.${s.slice(-decimals)}`;
 };
 
-/** What is live: the program and its pool, with what it holds. */
+/** What is live: the program, its config, and each market's pool with what it holds. */
 export async function vaultStatus(ctx: VaultCtx): Promise<void> {
   const program = vaultId(ctx);
   const { deployed, authority } = await programState(ctx.conn, program);
   console.log(`program  ${program.toBase58()}  ${deployed ? `deployed, upgrade authority ${authority?.toBase58() ?? "none"}` : "NOT DEPLOYED"}`);
-  const pool = await fetchVault(ctx, "pool", poolPda(program));
-  if (!pool) {
-    console.log("pool     not created");
+  const config = await fetchVault(ctx, "config", configPda(program));
+  if (!config) {
+    console.log("config   not initialized");
     return;
   }
-  const [yes, no, outcome, yesShares, noShares] = await Promise.all([
-    rawBalance(ctx.conn, pool.poolYes),
-    rawBalance(ctx.conn, pool.poolNo),
-    mintOf(ctx.conn, pool.yesMint),
-    mintOf(ctx.conn, pool.yesShareMint),
-    mintOf(ctx.conn, pool.noShareMint),
-  ]);
-  console.log(
-    `pool     ${poolPda(program).toBase58()} for market ${pool.market.toBase58()}: ` +
-      `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
-      `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}`,
-  );
+  const pending = config.pendingAdmin.equals(PublicKey.default) ? "" : `  (handover proposed to ${config.pendingAdmin.toBase58()})`;
+  console.log(`config   admin ${config.admin.toBase58()}${pending}`);
+  for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
+    const market = new PublicKey(spec.market);
+    const allowed = !!(await ctx.conn.getAccountInfo(allowedMarketPda(program, market)));
+    const pool = await fetchVault(ctx, "pool", poolPda(program, market));
+    if (!pool) {
+      console.log(`${name.padEnd(16)} ${allowed ? "allowed" : "not allowed"}, no pool`);
+      continue;
+    }
+    const [yes, no, outcome, yesShares, noShares] = await Promise.all([
+      rawBalance(ctx.conn, pool.poolYes),
+      rawBalance(ctx.conn, pool.poolNo),
+      mintOf(ctx.conn, pool.yesMint),
+      mintOf(ctx.conn, pool.yesShareMint),
+      mintOf(ctx.conn, pool.noShareMint),
+    ]);
+    console.log(
+      `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market).toBase58()}: ` +
+        `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
+        `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}`,
+    );
+  }
 }

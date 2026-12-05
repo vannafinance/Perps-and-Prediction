@@ -104,6 +104,22 @@ fn shares_for_one_side_cannot_be_minted_into_the_other() {
 }
 
 #[test]
+fn deposit_cannot_be_priced_against_another_pools_tokens() {
+    // Pricing reads the pool's own account for the side; pointing it at a richer pool's would mint cheap shares.
+    let mut env = Env::new();
+    let p = env.pool;
+    let rich = env.create_market_and_pool();
+    let (alice, bob, carol) = (env.user(), env.user(), env.user());
+    env.deposit(&rich, &alice, true, 50 * ONE);
+    env.deposit(&rich, &bob, false, 50 * ONE);
+
+    env.mint_outcome_tokens(&carol, &p.market, ONE);
+    env.ensure_ata(&carol.pubkey(), &p.yes_share_mint);
+    let ix = env.deposit_ix(&p, &carol.pubkey(), true, ONE, &carol.pubkey());
+    assert_pool_err(env.send_as(&carol, &[swap_account(ix, &p.pool_yes, &rich.pool_yes)]), PoolError::AccountMismatch);
+}
+
+#[test]
 fn donated_tokens_accrue_to_existing_holders() {
     // Solana has no receive hook, so a plain transfer into the pool is a donation to that side.
     let mut env = Env::new();

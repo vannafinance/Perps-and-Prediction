@@ -116,7 +116,7 @@ pub fn ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
 
 /// The snapshot, as loaded into a chain.
 pub struct World {
-    /// The three live markets.
+    /// The three allowlisted live markets.
     pub markets: Vec<Market>,
     /// Every real holder's YES/NO token account per live market, as of the snapshot.
     pub holders: Vec<Vec<Pubkey>>,
@@ -126,7 +126,7 @@ pub struct World {
 
 pub struct Env {
     pub svm: LiteSVM,
-    /// The program's upgrade authority, which creates the pool, and fee payer.
+    /// Pool config admin, upgrade authority and fee payer.
     pub admin: Keypair,
     pub pool: Pool,
     pub world: World,
@@ -255,15 +255,17 @@ fn lookup_table_account(addresses: &[Pubkey]) -> Account {
 }
 
 impl Env {
-    /// A fresh chain with one default market and the pool for it.
+    /// A fresh chain with the pool config and one default market and pool.
     pub fn new() -> Self {
         let mut env = Self::bare();
+        env.initialize_config();
         let market = env.create_market();
+        env.allow_market(&market).unwrap();
         env.pool = env.create_pool(&market).unwrap();
         env
     }
 
-    /// Every program and World's markets; no pool.
+    /// Every program and World's markets; no pool config, allowlist or pools.
     pub fn bare() -> Self {
         let mut svm = LiteSVM::new();
         svm.add_program(outcome_yield_pool::ID, vault_program()).unwrap();
@@ -530,14 +532,92 @@ impl Env {
         )
     }
 
-    /* POOL PROGRAM */
+    /* POOL PROGRAM: ADMIN */
 
-    pub fn pool_pda() -> Pubkey {
-        Pubkey::find_program_address(&[POOL_SEED], &outcome_yield_pool::ID).0
+    pub fn config_pda() -> Pubkey {
+        Pubkey::find_program_address(&[CONFIG_SEED], &outcome_yield_pool::ID).0
     }
 
-    pub fn create_pool_ix(&self, authority: &Pubkey, market: &Market) -> (Instruction, Pool) {
-        let pool = Self::pool_pda();
+    pub fn allowed_market_pda(market: &Pubkey) -> Pubkey {
+        Pubkey::find_program_address(&[ALLOWED_MARKET_SEED, market.as_ref()], &outcome_yield_pool::ID).0
+    }
+
+    pub fn pool_pda(market: &Pubkey) -> Pubkey {
+        Pubkey::find_program_address(&[POOL_SEED, market.as_ref()], &outcome_yield_pool::ID).0
+    }
+
+    pub fn initialize_config_ix(admin: &Pubkey) -> Instruction {
+        pool_ix(
+            outcome_yield_pool::accounts::InitializeConfig {
+                admin: *admin,
+                config: Self::config_pda(),
+                program: outcome_yield_pool::ID,
+                program_data: program_data_pda(&outcome_yield_pool::ID),
+                system_program: SYSTEM_PROGRAM,
+            },
+            outcome_yield_pool::instruction::InitializeConfig {},
+        )
+    }
+
+    pub fn initialize_config(&mut self) {
+        let admin = self.admin.insecure_clone();
+        let ix = Self::initialize_config_ix(&admin.pubkey());
+        self.send_as(&admin, &[ix]).unwrap();
+    }
+
+    pub fn allow_market_as(&mut self, admin: &Keypair, market: &Pubkey) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::AllowMarket {
+                admin: admin.pubkey(),
+                config: Self::config_pda(),
+                market: *market,
+                allowed_market: Self::allowed_market_pda(market),
+                system_program: SYSTEM_PROGRAM,
+            },
+            outcome_yield_pool::instruction::AllowMarket {},
+        );
+        self.send_as(admin, &[ix])
+    }
+
+    pub fn allow_market(&mut self, market: &Market) -> TransactionResult {
+        let admin = self.admin.insecure_clone();
+        self.allow_market_as(&admin, &market.market)
+    }
+
+    pub fn disallow_market_as(&mut self, admin: &Keypair, market: &Pubkey) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::DisallowMarket {
+                admin: admin.pubkey(),
+                config: Self::config_pda(),
+                allowed_market: Self::allowed_market_pda(market),
+            },
+            outcome_yield_pool::instruction::DisallowMarket {},
+        );
+        self.send_as(admin, &[ix])
+    }
+
+    /// The first step of an admin handover: `admin` proposes `new_admin`.
+    pub fn set_admin_as(&mut self, admin: &Keypair, new_admin: &Pubkey) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::AdminOnly { admin: admin.pubkey(), config: Self::config_pda() },
+            outcome_yield_pool::instruction::SetAdmin { new_admin: *new_admin },
+        );
+        self.send_as(admin, &[ix])
+    }
+
+    /// The second step: `new_admin` accepts the proposal.
+    pub fn accept_admin_as(&mut self, new_admin: &Keypair) -> TransactionResult {
+        let ix = pool_ix(
+            outcome_yield_pool::accounts::AcceptAdmin { new_admin: new_admin.pubkey(), config: Self::config_pda() },
+            outcome_yield_pool::instruction::AcceptAdmin {},
+        );
+        self.send_as(new_admin, &[ix])
+    }
+
+    /* POOL PROGRAM: POOLS */
+
+    pub fn create_pool_ix(&self, payer: &Pubkey, market: &Market) -> (Instruction, Pool) {
+        let pool = Self::pool_pda(&market.market);
         let yes_share_mint = Pubkey::find_program_address(&[YES_SHARES_SEED, pool.as_ref()], &outcome_yield_pool::ID).0;
         let no_share_mint = Pubkey::find_program_address(&[NO_SHARES_SEED, pool.as_ref()], &outcome_yield_pool::ID).0;
         let p = Pool {
@@ -550,9 +630,8 @@ impl Env {
         };
         let ix = pool_ix(
             outcome_yield_pool::accounts::CreatePool {
-                authority: *authority,
-                program: outcome_yield_pool::ID,
-                program_data: program_data_pda(&outcome_yield_pool::ID),
+                payer: *payer,
+                allowed_market: Self::allowed_market_pda(&market.market),
                 market: market.market,
                 collateral_mint: CASH_MINT,
                 yes_mint: market.yes_mint,
@@ -571,16 +650,18 @@ impl Env {
         (ix, p)
     }
 
-    pub fn create_pool_as(&mut self, authority: &Keypair, market: &Market) -> Result<Pool, FailedTransactionMetadata> {
-        let (ix, pool) = self.create_pool_ix(&authority.pubkey(), market);
-        self.send_as(authority, &[ix])?;
+    pub fn create_pool(&mut self, market: &Market) -> Result<Pool, FailedTransactionMetadata> {
+        let payer = self.user();
+        let (ix, pool) = self.create_pool_ix(&payer.pubkey(), market);
+        self.send_as(&payer, &[ix])?;
         Ok(pool)
     }
 
-    /// The pool for `market`, created by the upgrade authority.
-    pub fn create_pool(&mut self, market: &Market) -> Result<Pool, FailedTransactionMetadata> {
-        let admin = self.admin.insecure_clone();
-        self.create_pool_as(&admin, market)
+    /// Creates a fresh allowed market and a pool for it.
+    pub fn create_market_and_pool(&mut self) -> Pool {
+        let market = self.create_market();
+        self.allow_market(&market).unwrap();
+        self.create_pool(&market).unwrap()
     }
 
     pub fn deposit_ix(&self, pool: &Pool, depositor: &Pubkey, is_yes: bool, amount: u64, to: &Pubkey) -> Instruction {

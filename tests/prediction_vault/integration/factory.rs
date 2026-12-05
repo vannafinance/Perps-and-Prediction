@@ -1,0 +1,204 @@
+//! Config, market allowlist and pool creation.
+
+use crate::base::*;
+use anchor_lang::prelude::Pubkey;
+use outcome_yield_pool::state::Config;
+use outcome_yield_pool::state::PoolError;
+use outcome_yield_pool::state::CASH_MINT;
+use solana_signer::Signer;
+use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
+
+fn config(env: &Env) -> Config {
+    let a = env.svm.get_account(&Env::config_pda()).unwrap();
+    anchor_lang::AccountDeserialize::try_deserialize(&mut a.data.as_slice()).unwrap()
+}
+
+#[test]
+fn create_pool_records_the_market_identity() {
+    let env = Env::new();
+    let p = env.pool;
+    let s = env.pool_state(&p);
+
+    assert_eq!(s.market, p.market.market);
+    assert_eq!(s.yes_mint, p.market.yes_mint);
+    assert_eq!(s.no_mint, p.market.no_mint);
+}
+
+#[test]
+fn pool_token_accounts_are_owned_by_the_pool_under_the_right_programs() {
+    let env = Env::new();
+    let p = env.pool;
+    for (account, program) in [(p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022)] {
+        let a = env.svm.get_account(&account).unwrap();
+        assert_eq!(a.owner, program, "{account}");
+        assert_eq!(env.token_account_info(&account).1, p.pool, "{account} is not the pool's");
+    }
+}
+
+#[test]
+fn share_mints_carry_three_more_decimals_than_cash() {
+    let env = Env::new();
+    assert_eq!(env.decimals(&env.pool.yes_share_mint), CASH_DECIMALS + 3);
+    assert_eq!(env.decimals(&env.pool.no_share_mint), CASH_DECIMALS + 3);
+    assert_eq!(env.total_shares(&env.pool, true), 0);
+}
+
+#[test]
+fn pool_address_is_a_pure_function_of_the_market() {
+    let env = Env::new();
+    assert_eq!(env.pool.pool, Env::pool_pda(&env.pool.market.market));
+}
+
+#[test]
+fn same_market_cannot_get_a_second_pool() {
+    let mut env = Env::new();
+    let market = env.pool.market;
+    assert_fails(env.create_pool(&market));
+}
+
+#[test]
+fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
+    let mut env = Env::bare();
+    env.initialize_config();
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+
+    // The pool's addresses are public before it exists. Anyone can create an associated token account for any address
+    // and send lamports to any address.
+    let griefer = env.user();
+    let (_, pool) = env.create_pool_ix(&griefer.pubkey(), &market);
+    let accounts = [(market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022)];
+    let ixs: Vec<_> = accounts
+        .iter()
+        .map(|(mint, program)| create_associated_token_account_idempotent(&griefer.pubkey(), &pool.pool, mint, program))
+        .collect();
+    env.send_as(&griefer, &ixs).unwrap();
+    for pda in [pool.pool, pool.yes_share_mint, pool.no_share_mint] {
+        env.svm.airdrop(&pda, 1_000_000).unwrap();
+    }
+
+    let created = env.create_pool(&market).unwrap();
+    assert_eq!(created.pool, pool.pool);
+    let (alice, bob) = (env.user(), env.user());
+    let shares = env.deposit(&created, &alice, true, 10 * ONE);
+    env.deposit(&created, &bob, false, 10 * ONE);
+    assert_eq!(env.redeem(&created, &alice, true, shares), 10 * ONE, "back in full");
+}
+
+#[test]
+fn market_must_be_allowed_before_a_pool_can_be_created() {
+    let mut env = Env::new();
+    let market = env.create_market();
+    assert_fails(env.create_pool(&market));
+
+    env.allow_market(&market).unwrap();
+    env.create_pool(&market).unwrap();
+}
+
+#[test]
+fn only_admin_can_allow_a_market() {
+    let mut env = Env::new();
+    let market = env.create_market();
+    let stranger = env.user();
+    assert_pool_err(env.allow_market_as(&stranger, &market.market), PoolError::Unauthorized);
+}
+
+#[test]
+fn allow_market_rejects_an_account_predict_does_not_own() {
+    let mut env = Env::new();
+    let admin = env.admin.insecure_clone();
+    assert_pool_err(env.allow_market_as(&admin, &CASH_MINT), PoolError::NotPredictMarket);
+}
+
+#[test]
+fn disallowing_a_market_stops_new_pools_but_not_existing_ones() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let admin = env.admin.insecure_clone();
+    env.disallow_market_as(&admin, &p.market.market).unwrap();
+    // The pool exists, so recreating it fails either way; what matters is the existing pool keeps working.
+    let alice = env.user();
+    assert!(env.deposit(&p, &alice, true, 10 * ONE) > 0);
+
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+    env.disallow_market_as(&admin, &market.market).unwrap();
+    assert_fails(env.create_pool(&market));
+}
+
+#[test]
+fn admin_can_hand_over_and_old_admin_loses_rights() {
+    // Two steps: the admin proposes, the proposed key accepts. Until it does, the old admin keeps every right.
+    let mut env = Env::new();
+    let old = env.admin.insecure_clone();
+    let new = env.user();
+    env.set_admin_as(&old, &new.pubkey()).unwrap();
+    let market = env.create_market();
+    assert_pool_err(env.allow_market_as(&new, &market.market), PoolError::Unauthorized);
+    assert_eq!(config(&env).admin, old.pubkey());
+
+    env.accept_admin_as(&new).unwrap();
+    assert_eq!(config(&env).admin, new.pubkey());
+    assert_pool_err(env.allow_market_as(&old, &market.market), PoolError::Unauthorized);
+    env.allow_market_as(&new, &market.market).unwrap();
+}
+
+#[test]
+fn only_the_proposed_key_can_accept_the_admin_role_and_only_once() {
+    let mut env = Env::new();
+    let admin = env.admin.insecure_clone();
+    let (proposed, stranger) = (env.user(), env.user());
+    // Nothing proposed yet: there is no proposal to accept.
+    assert_eq!(config(&env).pending_admin, Pubkey::default());
+    assert_pool_err(env.accept_admin_as(&stranger), PoolError::NotPendingAdmin);
+
+    assert_pool_err(env.set_admin_as(&stranger, &stranger.pubkey()), PoolError::Unauthorized);
+    env.set_admin_as(&admin, &proposed.pubkey()).unwrap();
+    assert_pool_err(env.accept_admin_as(&stranger), PoolError::NotPendingAdmin);
+    assert_pool_err(env.accept_admin_as(&admin), PoolError::NotPendingAdmin);
+
+    // The admin can replace a proposal, or withdraw it by proposing the default key, which nobody can sign for.
+    env.set_admin_as(&admin, &Pubkey::default()).unwrap();
+    assert_pool_err(env.accept_admin_as(&proposed), PoolError::NotPendingAdmin);
+    env.set_admin_as(&admin, &proposed.pubkey()).unwrap();
+    assert_eq!(config(&env).pending_admin, proposed.pubkey());
+    env.accept_admin_as(&proposed).unwrap();
+    assert_eq!(config(&env).admin, proposed.pubkey());
+    // The proposal is spent.
+    assert_pool_err(env.accept_admin_as(&proposed), PoolError::NotPendingAdmin);
+    assert_eq!(config(&env).pending_admin, Pubkey::default());
+}
+
+#[test]
+fn config_can_only_be_initialized_once() {
+    let mut env = Env::new();
+    let admin = env.admin.insecure_clone();
+    let ix = Env::initialize_config_ix(&admin.pubkey());
+    assert_fails(env.send_as(&admin, &[ix]));
+}
+
+#[test]
+fn only_the_upgrade_authority_can_initialize_the_config() {
+    // A program is not invocable in the slot it is deployed in, so the first caller cannot be trusted to be the
+    // deployer. Anyone else claiming the config is refused.
+    let mut env = Env::bare();
+    let squatter = env.user();
+    let k = squatter.pubkey();
+    let ix = Env::initialize_config_ix(&k);
+    assert_pool_err(env.send_as(&squatter, &[ix]), PoolError::Unauthorized);
+
+    env.initialize_config();
+}
+
+#[test]
+fn wrong_outcome_mint_is_rejected() {
+    let mut env = Env::new();
+    let other_market = env.create_market();
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+    let payer = env.user();
+    let (ix, pool) = env.create_pool_ix(&payer.pubkey(), &market);
+    let ix = swap_account(ix, &market.yes_mint, &other_market.yes_mint);
+    let ix = swap_account(ix, &pool.pool_yes, &ata(&pool.pool, &other_market.yes_mint));
+    assert_pool_err(env.send_as(&payer, &[ix]), PoolError::OutcomeMintMismatch);
+}

@@ -7,8 +7,8 @@
  *   plan | apply | status     what the deploy would send, send it, what is live
  *   deploy-program            deploy target/deploy/outcome_yield_pool.so, or upgrade it when it is already live
  *
- * `apply` deploys the program when it is missing, then creates the pool for the config's market (signed by the
- * program's upgrade authority).
+ * `apply` deploys the program when it is missing, then initializes the vault's config (signed by the program's
+ * upgrade authority), allows every market in the config and creates its pool.
  *
  * Flags: --config file.json (the network config, for its RPC), --vault-config file.json, --keypair path,
  * --program-keypair path (the program id's keypair, for its first deploy off a fork; default

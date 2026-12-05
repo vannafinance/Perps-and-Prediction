@@ -15,6 +15,10 @@ pub const PREDICT_PROGRAM_ID: Pubkey = pubkey!("prediCtPZCttYMvm2W3PtxmMxLmT1dtN
 pub const CASH_MINT: Pubkey = pubkey!("CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH");
 
 #[constant]
+pub const CONFIG_SEED: &[u8] = b"config";
+#[constant]
+pub const ALLOWED_MARKET_SEED: &[u8] = b"allowed_market";
+#[constant]
 pub const POOL_SEED: &[u8] = b"pool";
 #[constant]
 pub const YES_SHARES_SEED: &[u8] = b"yes_shares";
@@ -30,8 +34,10 @@ pub const SHARE_DECIMALS_OFFSET: u8 = 3;
 
 #[error_code]
 pub enum PoolError {
-    #[msg("Signer is not the program's upgrade authority")]
+    #[msg("Signer is not the config admin")]
     Unauthorized,
+    #[msg("Signer is not the proposed admin")]
+    NotPendingAdmin,
     #[msg("Account is not a prediCt Market")]
     NotPredictMarket,
     #[msg("Market collateral is not CASH")]
@@ -49,6 +55,30 @@ pub enum PoolError {
 }
 
 /* EVENTS */
+
+#[event]
+pub struct MarketAllowed {
+    pub market: Pubkey,
+}
+
+#[event]
+pub struct MarketDisallowed {
+    pub market: Pubkey,
+}
+
+/// First step of an admin handover. `proposed` is `Pubkey::default()` when the admin withdrew an earlier proposal.
+#[event]
+pub struct AdminProposed {
+    pub admin: Pubkey,
+    pub proposed: Pubkey,
+}
+
+/// The proposed key accepted: it is the admin now.
+#[event]
+pub struct AdminAccepted {
+    pub previous: Pubkey,
+    pub admin: Pubkey,
+}
 
 /// A pool was created for `market` (Solidity: `PoolDeployed`).
 #[event]
@@ -85,9 +115,31 @@ pub struct Redeem {
 
 /* ACCOUNTS */
 
-/// The vault's one pool (`["pool"]`), for the World market it was created with. It holds the market's tokens in
-/// associated token accounts it owns. Every key below is recorded once at creation, as the Solidity pool's immutables,
-/// so each instruction checks its accounts by key instead of deriving them again.
+/// Program-wide configuration (`["config"]`). The admin only curates which World markets may get a pool; it has no
+/// control over any pool's funds.
+#[account]
+#[derive(InitSpace)]
+pub struct Config {
+    pub admin: Pubkey,
+    /// The key `accept_admin` hands the config to; `Pubkey::default()` while no handover is open. Proposing a key
+    /// rather than setting it means a typo cannot hand the config to a key nobody holds.
+    pub pending_admin: Pubkey,
+    pub bump: u8,
+}
+
+/// Marks a World market as eligible for a pool (`["allowed_market", market]`). Closing it stops new pools; a pool that
+/// exists keeps serving its holders.
+#[account]
+#[derive(InitSpace)]
+pub struct AllowedMarket {
+    pub market: Pubkey,
+    pub bump: u8,
+}
+
+/// One pool per World market (`["pool", market]`), like the Solidity factory's one pool per `conditionId`. It holds
+/// the market's funds in associated token accounts it owns, so markets are isolated physically: a pool can only ever
+/// move tokens out of its own accounts. Every key below is recorded once at creation, as the Solidity pool's
+/// immutables, so each instruction checks its accounts by key instead of deriving them again.
 #[account]
 #[derive(InitSpace)]
 pub struct Pool {
@@ -131,7 +183,7 @@ impl Pool {
     }
 
     /// Signer seeds for the pool PDA. The caller keeps `bump` alive for as long as the seeds are used.
-    pub fn seeds<'a>(&'a self, bump: &'a [u8; 1]) -> [&'a [u8]; 2] {
-        [POOL_SEED, bump]
+    pub fn seeds<'a>(&'a self, bump: &'a [u8; 1]) -> [&'a [u8]; 3] {
+        [POOL_SEED, self.market.as_ref(), bump]
     }
 }

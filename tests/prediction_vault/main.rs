@@ -19,8 +19,9 @@ mod unit {
 
 mod integration {
     mod authorization;
-    mod create_pool;
     mod deposit;
+    mod factory;
+    mod market_isolation;
     mod redeem;
     mod transfer;
     mod world_live;
