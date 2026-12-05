@@ -1,10 +1,11 @@
-//! Pools the idle YES/NO outcome tokens of World (world.xyz) prediction markets: the Solana port of the
+//! Earns yield on the idle YES/NO outcome tokens of World (world.xyz) prediction markets: the Solana port of the
 //! Solidity `OutcomeYieldPool` (`solidity_yield_vault/`), with the same par identity, share math and rounding.
 //!
 //! World's prediCt program enforces `1 YES + 1 NO <-> 1 CASH` exactly through `split` / `merge`, and only CASH buys
 //! into a market. Deposited YES and NO tokens are matched into complete sets and merged into CASH, which Jupiter swaps
-//! into USDC the pool holds. Redemptions pay dangling tokens first; on a shortfall they swap USDC back into CASH and
-//! split it into fresh pairs. USDC counts at par with CASH, and every swap is checked against par.
+//! into USDC for Vanna's USDC lending reserve. Redemptions pay dangling tokens first; on a shortfall they redeem USDC,
+//! swap it back into CASH and split it into fresh pairs. USDC counts at par with CASH, and every swap is checked
+//! against par.
 //!
 //! | Solidity                               | here                                                     |
 //! |----------------------------------------|----------------------------------------------------------|
@@ -13,6 +14,7 @@
 //! | `interface/IOutcomeYieldPool*.sol`     | this file (the instructions), `state.rs` (errors, events)|
 //! | `libraries/SharesMathLib.sol`          | `libraries/shares_math.rs`                               |
 //! | `interface/IConditionalTokens.sol`     | `interface/predict.rs` (World's prediCt)                 |
+//! | `IERC4626` (the yield vault)           | `interface/vanna.rs` (Vanna's USDC reserve)              |
 //! | none: collateral is the vault's asset  | `interface/jupiter.rs` (CASH <-> USDC)                   |
 //! | ERC-6909 share ledger                  | two Token-2022 share mints per pool                      |
 
@@ -66,7 +68,7 @@ pub mod outcome_yield_pool {
         factory::disallow_market(ctx)
     }
 
-    /// Creates the one pool of an allowed market (Solidity: `deployPool`). Permissionless.
+    /// Creates the one pool of an allowed market, over Vanna's USDC reserve (Solidity: `deployPool`). Permissionless.
     pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         factory::create_pool(ctx)
     }
@@ -77,8 +79,12 @@ pub mod outcome_yield_pool {
         pool::deposit(ctx, is_yes, amount)
     }
 
-    pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_sets: u64) -> Result<()> {
-        pool::merge(ctx, swap_data, max_sets)
+    pub fn merge_and_deposit<'info>(
+        ctx: Context<'info, MergeAndDeposit<'info>>,
+        swap_data: Vec<u8>,
+        max_sets: u64,
+    ) -> Result<()> {
+        pool::merge_and_deposit(ctx, swap_data, max_sets)
     }
 
     pub fn redeem<'info>(

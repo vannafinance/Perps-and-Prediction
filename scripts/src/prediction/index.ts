@@ -8,7 +8,8 @@
  *   deploy-program            deploy target/deploy/outcome_yield_pool.so, or upgrade it when it is already live
  *
  * `apply` deploys the program when it is missing, then initializes the vault's config (signed by the program's
- * upgrade authority), allows every market in the config and creates its pool.
+ * upgrade authority), allows every market in the config and creates its pool over Vanna's USDC reserve, where the
+ * pool lends. Vanna and its USDC pool come first: `npm run deploy -- apply --network <same>`.
  *
  * Flags: --config file.json (the network config, for its RPC), --vault-config file.json, --keypair path,
  * --program-keypair path (the program id's keypair, for its first deploy off a fork; default

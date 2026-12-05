@@ -1,12 +1,12 @@
 //! The factory: the program's config, its admin, the World markets it accepts, and `create_pool`, which deploys one
-//! pool per market. The counterpart of the Solidity `OutcomeYieldPoolFactory`.
+//! pool per market over Vanna's USDC reserve. The counterpart of the Solidity `OutcomeYieldPoolFactory`.
 //!
 //! The Solidity factory is permissionless and has no admin: its yield vault takes the collateral as is. Here the config
 //! adds two roles, each for a World- or Jupiter-specific need, and neither can move a pool's funds: the admin curates
 //! which markets may get a pool and the swap policy, and the keeper may merge slightly below par within each pool's
 //! loss budget.
 
-use crate::interface::predict;
+use crate::interface::{predict, vanna};
 use crate::program::OutcomeYieldPool;
 use crate::state::*;
 use anchor_lang::prelude::*;
@@ -147,7 +147,7 @@ pub fn disallow_market(ctx: Context<DisallowMarket>) -> Result<()> {
 
 /* POOLS */
 
-/// The pool's four token accounts are `init_if_needed`: anyone can create an associated token account for any address,
+/// The pool's five token accounts are `init_if_needed`: anyone can create an associated token account for any address,
 /// including a pool PDA that doesn't exist yet, so a plain `init` would let anyone block a market's only pool for the
 /// price of one account. Anchor still checks each one's mint, owner and token program, and only the associated-token
 /// program can create an account at those addresses, so an existing one is always an ordinary account of the pool.
@@ -159,8 +159,12 @@ pub struct CreatePool<'info> {
     pub allowed_market: Box<Account<'info, AllowedMarket>>,
     /// CHECK: parsed and validated by `predict::read_market`.
     pub market: UncheckedAccount<'info>,
-    #[account(address = USDC_MINT @ PoolError::AccountMismatch, mint::token_program = spl_token_program)]
+    /// CHECK: must be Vanna's USDC reserve; parsed and validated by `vanna::read_reserve`.
+    pub vanna_reserve: UncheckedAccount<'info>,
+    #[account(address = USDC_MINT @ PoolError::InvalidVannaReserve, mint::token_program = spl_token_program)]
     pub usdc_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(mint::token_program = spl_token_program)]
+    pub vanna_share_mint: Box<InterfaceAccount<'info, Mint>>,
     #[account(address = CASH_MINT @ PoolError::InvalidCollateral, mint::token_program = token_program)]
     pub collateral_mint: Box<InterfaceAccount<'info, Mint>>,
     #[account(mint::token_program = token_program)]
@@ -171,7 +175,7 @@ pub struct CreatePool<'info> {
         init,
         payer = payer,
         space = 8 + Pool::INIT_SPACE,
-        seeds = [POOL_SEED, market.key().as_ref()],
+        seeds = [POOL_SEED, market.key().as_ref(), vanna_reserve.key().as_ref()],
         bump
     )]
     pub pool: Box<Account<'info, Pool>>,
@@ -227,13 +231,22 @@ pub struct CreatePool<'info> {
         associated_token::token_program = spl_token_program
     )]
     pub pool_usdc: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// Created here so Vanna's `lender_supply` never has to create it with the pool as payer.
+    #[account(
+        init_if_needed,
+        payer = payer,
+        associated_token::mint = vanna_share_mint,
+        associated_token::authority = pool,
+        associated_token::token_program = spl_token_program
+    )]
+    pub pool_vanna_shares: Box<InterfaceAccount<'info, TokenAccount>>,
     pub token_program: Program<'info, Token2022>,
     pub spl_token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 
-/// Creates the pool for an allowed World market (Solidity: `deployPool`). Permissionless.
+/// Creates the pool for an allowed World market over Vanna's USDC reserve (Solidity: `deployPool`). Permissionless.
 pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
     let a = &ctx.accounts;
 
@@ -242,8 +255,22 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
     require_keys_eq!(a.yes_mint.key(), market.yes_mint, PoolError::OutcomeMintMismatch);
     require_keys_eq!(a.no_mint.key(), market.no_mint, PoolError::OutcomeMintMismatch);
 
+    // The yield vault is fixed: Vanna's reserve for USDC, which Vanna derives from the mint. It is read once, here,
+    // and every later instruction checks its accounts against what is stored.
+    let (expected_reserve, _) =
+        Pubkey::find_program_address(&[vanna::RESERVE_SEED, USDC_MINT.as_ref()], &VANNA_PROGRAM_ID);
+    require_keys_eq!(a.vanna_reserve.key(), expected_reserve, PoolError::InvalidVannaReserve);
+    let reserve = vanna::read_reserve(&a.vanna_reserve)?;
+    require_keys_eq!(reserve.underlying_mint, USDC_MINT, PoolError::InvalidVannaReserve);
+    require_keys_eq!(a.vanna_share_mint.key(), reserve.share_mint, PoolError::InvalidVannaReserve);
+    let (protocol_config, _) = Pubkey::find_program_address(&[vanna::PROTOCOL_SEED], &VANNA_PROGRAM_ID);
+
     let pool = Pool {
         market: a.market.key(),
+        vanna_reserve: a.vanna_reserve.key(),
+        vanna_protocol_config: protocol_config,
+        vanna_liquidity_vault: reserve.liquidity_vault,
+        vanna_share_mint: reserve.share_mint,
         yes_mint: market.yes_mint,
         no_mint: market.no_mint,
         market_cash_vault: market.cash_vault,
@@ -253,6 +280,7 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         pool_yes: a.pool_yes.key(),
         pool_no: a.pool_no.key(),
         pool_usdc: a.pool_usdc.key(),
+        pool_vanna_shares: a.pool_vanna_shares.key(),
         loss_budget: LossBudget::default(),
         bump: ctx.bumps.pool,
     };
@@ -260,6 +288,7 @@ pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
     emit!(PoolCreated {
         pool: a.pool.key(),
         market: pool.market,
+        vanna_reserve: pool.vanna_reserve,
         yes_share_mint: pool.yes_share_mint,
         no_share_mint: pool.no_share_mint,
     });

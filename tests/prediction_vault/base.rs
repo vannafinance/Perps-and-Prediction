@@ -3,12 +3,19 @@
 //! Everything the pool calls runs as real bytecode over mainnet state:
 //!
 //! - World's prediCt and three live markets with all their holders (`tests/fixtures/prediction/world`);
-//! - Jupiter v6, Orca Whirlpools and the CASH/USDC whirlpool (`tests/fixtures/prediction/swap`).
+//! - Jupiter v6, Orca Whirlpools and the CASH/USDC whirlpool (`tests/fixtures/prediction/swap`);
+//! - Vanna's credit layer, oracle and validator from this workspace (`target/deploy`; the credit layer declares
+//!   `VANNA_PROGRAM_ID` itself). Their state is set up the way Vanna's admin would, with the workspace's own
+//!   instruction builders (`tests/common`): the protocol (signed by the program's upgrade authority), a Pyth price
+//!   source per asset, the USDC pool over the real USDC mint, and a collateral asset for the borrower whose interest
+//!   is the pools' yield. A seed lender supplies first, as the pool would have lenders other than vaults.
 //!
-//! Not real: CASH and USDC balances are written into token accounts (only Bridge and Circle mint CASH and USDC).
+//! Not real: CASH, USDC and collateral balances are written into token accounts (only Bridge and Circle mint CASH and
+//! USDC), and Pyth price accounts are written directly at the Pyth push-oracle addresses (as Vanna's own suite does).
 //!
-//! Time only moves through [`Env::warp`]. Every accounting helper derives its value from raw chain state the way an
-//! off-chain consumer would.
+//! Time only moves through [`Env::warp`], which also refreshes the Vanna reserve, so between warps the reserve's stored
+//! state is exactly what the pool program sees. Every accounting helper derives its value from raw chain state the way
+//! an off-chain consumer would.
 
 #![allow(dead_code, unused_imports, clippy::result_large_err)]
 
@@ -42,6 +49,7 @@ pub const SYSTEM_PROGRAM: Pubkey = anchor_lang::solana_program::system_program::
 pub const WHIRLPOOL_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 const COMPUTE_BUDGET: Pubkey = anchor_lang::prelude::pubkey!("ComputeBudget111111111111111111111111111111");
 const LOOKUP_TABLE_PROGRAM: Pubkey = anchor_lang::prelude::pubkey!("AddressLookupTab1e1111111111111111111111111");
+pub const PYTH_RECEIVER: Pubkey = anchor_lang::prelude::pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
 
 pub const CASH_DECIMALS: u8 = 6;
 /// One whole CASH, USDC or outcome token.
@@ -53,9 +61,196 @@ pub const V_ASSETS: u64 = VIRTUAL_ASSETS as u64;
 /// The keeper's CASH -> USDC loss allowance in the default config. The live whirlpool costs ~2.3 bps.
 pub const KEEPER_LOSS_BPS: u16 = 10;
 
+/// USDC a lender other than the pools supplies to Vanna before any pool exists.
+pub const SEED_LENDER_USDC: u64 = 10_000 * ONE;
+
 /// Anchor custom error code of a pool error.
 pub fn pool_err(e: PoolError) -> u32 {
     anchor_lang::error::ERROR_CODE_OFFSET + e as u32
+}
+
+/* VANNA */
+
+pub mod vanna {
+    //! Vanna's credit layer and oracle as this workspace builds them (`target/deploy`), driven with the workspace's
+    //! own instruction builders (`tests/common`), so every account list and argument is the programs' own. The vault
+    //! only ever calls Vanna's USDC pool: `lender_supply`, `lender_redeem` and `public_refresh_reserve`. Everything
+    //! else here is what Vanna's admin and a borrower do around it: the protocol, USDC and a collateral asset with
+    //! their Pyth prices, the USDC pool, and a margin that borrows USDC, whose interest is the vault's yield.
+
+    use super::*;
+    use crate::common as vc;
+
+    pub const PROGRAM: Pubkey = VANNA_PROGRAM_ID;
+    /// Vanna's price oracle (`programs/vanna_oracle`), the agent every registered token is priced through.
+    pub const ORACLE: Pubkey = vc::ORACLE;
+    pub const USDC_FEED: [u8; 32] = vc::USDC_FEED;
+    /// The collateral's Pyth feed: the workspace's test SOL feed, $200 at 9 decimals.
+    pub const COLLATERAL_FEED: [u8; 32] = vc::WSOL_FEED;
+    /// $1.00 and $200.00 at exponent -8.
+    pub const USDC_PRICE: i64 = vc::USDC_PRICE;
+    pub const COLLATERAL_PRICE: i64 = vc::WSOL_PRICE;
+    pub const COLLATERAL_DECIMALS: u8 = vc::WSOL_DECIMALS;
+    /// 10% of borrow interest goes to Vanna's treasury; the rate curve is the workspace default (~17.5% at 50%).
+    pub const RESERVE_FACTOR_BPS: u16 = 1_000;
+    pub const UNCAPPED: u64 = vc::UNCAPPED;
+    const MAX_ASSETS_PER_MARGIN: u8 = 8;
+    const MAX_PRICE_AGE_SECS: u32 = 3_600;
+    const MAX_CONFIDENCE_BPS: u16 = 1_000;
+
+    /// `ReserveStatus` and `OperatingMode` values.
+    pub const ACTIVE: u8 = 0;
+    pub const SUPPLY_ONLY: u8 = 1;
+    pub const REPAY_ONLY: u8 = 2;
+    pub const FROZEN: u8 = 3;
+    pub const NORMAL: u8 = 0;
+    pub const WITHDRAW_ONLY: u8 = 2;
+    pub const HALTED: u8 = 3;
+
+    pub fn protocol_config() -> Pubkey {
+        vc::protocol_config_pda().0
+    }
+
+    pub fn asset_config(mint: &Pubkey) -> Pubkey {
+        vc::asset_config_pda(mint).0
+    }
+
+    pub fn reserve(mint: &Pubkey) -> Pubkey {
+        vc::reserve_pda(mint).0
+    }
+
+    pub fn share_mint(mint: &Pubkey) -> Pubkey {
+        vc::share_mint_pda(mint).0
+    }
+
+    pub fn liquidity_vault(mint: &Pubkey) -> Pubkey {
+        vc::get_associated_token_address(&reserve(mint), mint)
+    }
+
+    pub fn margin(authority: &Pubkey) -> Pubkey {
+        vc::margin_pda(authority).0
+    }
+
+    /// Where Pyth's push oracle keeps `feed`'s price, the only address Vanna's oracle accepts for it.
+    pub fn pyth_price(feed: &[u8; 32]) -> Pubkey {
+        vc::pyth_account(feed)
+    }
+
+    /// Writes `feed`'s price, fully verified, published at `publish_time`.
+    pub fn set_price(svm: &mut LiteSVM, feed: [u8; 32], price: i64, publish_time: i64) {
+        vc::set_pyth(svm, feed, price, -8, publish_time);
+    }
+
+    /// `initialize_protocol`, signed by the program's upgrade authority, which also pays.
+    pub fn initialize_protocol(admin: &Pubkey, treasury: &Pubkey) -> Instruction {
+        vc::ix_initialize_protocol(admin, treasury, admin, MAX_ASSETS_PER_MARGIN)
+    }
+
+    /// What Vanna's admin sends to list a token: its Pyth price source in the oracle, then the token, as collateral.
+    /// The real USDC mint has a freeze authority, so it is registered accepting issuer controls.
+    pub fn register(admin: &Pubkey, mint: &Pubkey, feed: [u8; 32], issuer_controls: bool) -> Vec<Instruction> {
+        let oracle = vc::pyth_oracle(&feed, MAX_PRICE_AGE_SECS, MAX_CONFIDENCE_BPS);
+        match issuer_controls {
+            true => vc::ix_admin_register_issuer_asset(admin, mint, &SPL_TOKEN, oracle, &[]),
+            false => vc::ix_admin_register_asset_with(admin, admin, mint, &SPL_TOKEN, oracle, &[], UNCAPPED, true),
+        }
+    }
+
+    /// Opens `mint`'s Earn pool, uncapped and active.
+    pub fn initialize_reserve(admin: &Pubkey, mint: &Pubkey) -> Instruction {
+        let curve = vc::DEFAULT_RATE_CURVE;
+        vc::ix_admin_initialize_reserve(admin, admin, mint, curve, RESERVE_FACTOR_BPS, UNCAPPED, UNCAPPED, ACTIVE)
+    }
+
+    pub fn update_reserve(admin: &Pubkey, mint: &Pubkey, supply_cap: u64, status: u8) -> Instruction {
+        let curve = vc::DEFAULT_RATE_CURVE;
+        vc::ix_admin_update_reserve_config(admin, mint, curve, RESERVE_FACTOR_BPS, supply_cap, UNCAPPED, status)
+    }
+
+    pub fn set_operating_mode(admin: &Pubkey, mode: u8) -> Instruction {
+        vc::ix_admin_set_operating_mode(admin, mode)
+    }
+
+    pub fn refresh_reserve(mint: &Pubkey) -> Instruction {
+        vc::ix_public_refresh_reserve(mint)
+    }
+
+    pub fn lender_supply(lender: &Pubkey, mint: &Pubkey, assets: u64) -> Instruction {
+        vc::ix_lender_supply(lender, mint, assets, 1)
+    }
+
+    pub fn lender_redeem(lender: &Pubkey, mint: &Pubkey, shares: u64) -> Instruction {
+        vc::ix_lender_redeem(lender, mint, shares, 1)
+    }
+
+    pub fn create_margin(authority: &Pubkey) -> Instruction {
+        vc::ix_user_create_margin(authority, authority)
+    }
+
+    pub fn deposit_collateral(authority: &Pubkey, mint: &Pubkey, amount: u64) -> Instruction {
+        vc::ix_user_deposit_collateral(authority, &margin(authority), mint, amount)
+    }
+
+    /// `user_borrow` of `assets` of `mint` against the margin's collateral: the health scan takes the margin's held
+    /// tokens and debts (read from chain), then the oracle segment with both prices.
+    pub fn borrow(
+        svm: &LiteSVM,
+        authority: &Pubkey,
+        mint: &Pubkey,
+        collateral_mint: &Pubkey,
+        assets: u64,
+    ) -> Instruction {
+        let groups = vc::health_groups(svm, authority, &[*mint, *collateral_mint], Some(mint), Some(mint));
+        let oracles = [pyth_price(&COLLATERAL_FEED), pyth_price(&USDC_FEED)];
+        vc::ix_user_borrow(authority, &margin(authority), mint, assets, u128::MAX, &vc::with_oracles(groups, &oracles))
+    }
+
+    /// `user_repay_from_margin(repay_all)`: repays the whole debt from the margin's own vault of `mint`.
+    pub fn repay_all_from_margin(authority: &Pubkey, mint: &Pubkey) -> Instruction {
+        vc::ix_user_repay_from_margin(authority, &margin(authority), mint, u64::MAX, true)
+    }
+
+    /// The credit layer's own `Reserve` for `mint`, deserialized with its own type.
+    pub fn reserve_account(svm: &LiteSVM, mint: &Pubkey) -> vanna_credit_layer::state::Reserve {
+        let data = svm.get_account(&reserve(mint)).expect("reserve missing").data;
+        anchor_lang::AccountDeserialize::try_deserialize(&mut data.as_slice()).unwrap()
+    }
+
+    /// A Vanna reserve's accounting, read from its account.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ReserveState {
+        pub accounted_liquidity: u64,
+        pub total_borrow: u64,
+        pub accrued_fees: u64,
+        pub last_update: i64,
+        pub status: u8,
+        /// The share mint's supply: every lender's balance, and nothing else.
+        pub share_supply: u64,
+        /// `Reserve.total_supply_shares`, what Vanna prices shares on: the mint supply plus the 1,000 shares the first
+        /// supply locked plus any shares burned outside Vanna.
+        pub total_supply_shares: u64,
+        pub vault_balance: u64,
+    }
+
+    impl ReserveState {
+        /// `lender_total_assets`: what all lenders together are owed.
+        pub fn lender_total(&self) -> u64 {
+            self.accounted_liquidity + self.total_borrow - self.accrued_fees
+        }
+
+        /// `supply_shares_to_assets_down`: what `lender_redeem` pays for `shares`.
+        pub fn value_of(&self, shares: u64) -> u64 {
+            if self.total_supply_shares == 0 {
+                return 0;
+            }
+            (shares as u128 * self.lender_total() as u128 / self.total_supply_shares as u128) as u64
+        }
+
+        /// Shares counted by the reserve that no lender holds: the first supply's 1,000, plus any burned.
+        pub fn unowned_shares(&self) -> u64 {
+            self.total_supply_shares - self.share_supply
+        }
+    }
 }
 
 /* FIXTURE TYPES */
@@ -81,6 +276,7 @@ pub struct Pool {
     pub pool_yes: Pubkey,
     pub pool_no: Pubkey,
     pub pool_usdc: Pubkey,
+    pub pool_vanna_shares: Pubkey,
 }
 
 impl Pool {
@@ -109,12 +305,12 @@ impl Pool {
     }
 
     /// Every token account the pool owns.
-    pub fn token_accounts(&self) -> [Pubkey; 4] {
-        [self.pool_cash, self.pool_yes, self.pool_no, self.pool_usdc]
+    pub fn token_accounts(&self) -> [Pubkey; 5] {
+        [self.pool_cash, self.pool_yes, self.pool_no, self.pool_usdc, self.pool_vanna_shares]
     }
 }
 
-/// A token account of the classic SPL program (USDC).
+/// A token account of the classic SPL program (USDC, Vanna shares, collateral).
 pub fn spl_ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
     get_associated_token_address_with_program_id(owner, mint, &SPL_TOKEN)
 }
@@ -190,6 +386,13 @@ pub struct Env {
     pub admin: Keypair,
     /// The config's keeper: merges within `KEEPER_LOSS_BPS` of par.
     pub keeper: Keypair,
+    /// Vanna's protocol admin.
+    pub vanna_admin: Keypair,
+    /// A Vanna borrower whose interest is the reserve's yield.
+    pub borrower: Keypair,
+    pub collateral_mint: Pubkey,
+    pub usdc_price: Pubkey,
+    pub collateral_price: Pubkey,
     pub pool: Pool,
     pub world: World,
     /// The live markets, in the order `create_market` hands them out.
@@ -367,9 +570,20 @@ impl Env {
         env
     }
 
-    /// Every program and World's markets; no pool config, allowlist or pools.
+    /// Every program, World's markets and a seeded Vanna USDC reserve; no pool config, allowlist or pools.
     pub fn bare() -> Self {
-        let mut svm = LiteSVM::new();
+        let mut env = Self::without_seed_lender();
+        let seed = env.user();
+        env.vanna_supply(&seed, SEED_LENDER_USDC).unwrap();
+        env
+    }
+
+    /// Like [`Env::bare`], but nobody has supplied to Vanna yet, so the first pool to merge is the reserve's first
+    /// lender.
+    pub fn without_seed_lender() -> Self {
+        // Vanna's credit layer, oracle (with its price book) and validator, as this workspace builds them.
+        let mut svm = crate::common::setup_svm().with_sigverify(false);
+        assert_eq!(vanna_credit_layer::ID, VANNA_PROGRAM_ID, "the vault calls the workspace's credit layer");
         svm.add_program(outcome_yield_pool::ID, vault_program()).unwrap();
         let world = load_world(&mut svm);
         let swaps = load_swaps(&mut svm);
@@ -382,6 +596,8 @@ impl Env {
         let markets = world.markets.clone();
         let admin = funded(&mut svm);
         let keeper = funded(&mut svm);
+        let vanna_admin = funded(&mut svm);
+        let borrower = funded(&mut svm);
         set_upgrade_authority(&mut svm, &outcome_yield_pool::ID, &admin.pubkey());
 
         let blank = Market {
@@ -400,19 +616,59 @@ impl Env {
             pool_yes: Pubkey::default(),
             pool_no: Pubkey::default(),
             pool_usdc: Pubkey::default(),
+            pool_vanna_shares: Pubkey::default(),
         };
 
-        Env {
+        let mut env = Env {
             svm,
             admin,
             keeper,
+            vanna_admin,
+            borrower,
+            collateral_mint: Pubkey::new_unique(),
+            usdc_price: vanna::pyth_price(&vanna::USDC_FEED),
+            collateral_price: vanna::pyth_price(&vanna::COLLATERAL_FEED),
             pool: placeholder,
             world,
             markets,
             next_market: 0,
             swaps,
             lookup_table: Pubkey::new_unique(),
-        }
+        };
+        env.setup_vanna();
+        env
+    }
+
+    /// What Vanna's admin does to open the USDC pool, plus a collateral asset the test borrower pledges. Vanna's
+    /// `initialize_protocol` only accepts the program's upgrade authority, so the admin is made that first, as the
+    /// deployer would be. The oracle's price book is already open (`setup_svm`).
+    fn setup_vanna(&mut self) {
+        let admin = self.vanna_admin.insecure_clone();
+        let a = admin.pubkey();
+        set_upgrade_authority(&mut self.svm, &VANNA_PROGRAM_ID, &a);
+        self.write_mint(&self.collateral_mint.clone(), vanna::COLLATERAL_DECIMALS);
+        self.set_prices();
+        self.send_as(&admin, &[vanna::initialize_protocol(&a, &Pubkey::new_unique())]).expect("Vanna protocol");
+        let mut usdc = vanna::register(&a, &USDC_MINT, vanna::USDC_FEED, true);
+        usdc.push(vanna::initialize_reserve(&a, &USDC_MINT));
+        self.send_as(&admin, &usdc).expect("Vanna USDC asset and pool");
+        let collateral = vanna::register(&a, &self.collateral_mint, vanna::COLLATERAL_FEED, false);
+        self.send_as(&admin, &collateral).expect("Vanna collateral asset");
+    }
+
+    fn write_mint(&mut self, mint: &Pubkey, decimals: u8) {
+        // spl-token `Mint`: no mint authority (balances are written directly), supply 0, initialized.
+        let mut data = vec![0u8; 82];
+        data[44] = decimals;
+        data[45] = 1;
+        let account = Account { lamports: 10_000_000, data, owner: SPL_TOKEN, executable: false, rent_epoch: u64::MAX };
+        self.svm.set_account(*mint, account).unwrap();
+    }
+
+    fn set_prices(&mut self) {
+        let now = self.now();
+        vanna::set_price(&mut self.svm, vanna::USDC_FEED, vanna::USDC_PRICE, now);
+        vanna::set_price(&mut self.svm, vanna::COLLATERAL_FEED, vanna::COLLATERAL_PRICE, now);
     }
 
     pub fn user(&mut self) -> Keypair {
@@ -423,12 +679,20 @@ impl Env {
         self.svm.get_sysvar::<Clock>().unix_timestamp
     }
 
-    /// Moves the clock forward.
+    /// Moves the clock forward, then refreshes Vanna's reserve and the Pyth prices, so the reserve's stored state is
+    /// what the pool program sees until the next warp.
     pub fn warp(&mut self, seconds: i64) {
         let mut clock: Clock = self.svm.get_sysvar();
         clock.unix_timestamp += seconds;
         clock.slot += (seconds as u64).saturating_mul(5) / 2 + 1;
         self.svm.set_sysvar(&clock);
+        self.set_prices();
+        self.refresh_reserve();
+    }
+
+    pub fn refresh_reserve(&mut self) {
+        let payer = self.admin.insecure_clone();
+        self.send_as(&payer, &[vanna::refresh_reserve(&USDC_MINT)]).unwrap();
     }
 
     /* TRANSACTIONS */
@@ -493,6 +757,20 @@ impl Env {
         anchor_lang::AccountDeserialize::try_deserialize(&mut a.data.as_slice()).unwrap()
     }
 
+    pub fn reserve_state(&self) -> vanna::ReserveState {
+        let r = vanna::reserve_account(&self.svm, &USDC_MINT);
+        vanna::ReserveState {
+            accounted_liquidity: r.accounted_liquidity_assets,
+            total_borrow: r.total_borrow_assets,
+            accrued_fees: r.accrued_protocol_fees,
+            last_update: r.last_update_timestamp,
+            status: r.status,
+            share_supply: self.supply(&vanna::share_mint(&USDC_MINT)),
+            total_supply_shares: r.total_supply_shares,
+            vault_balance: self.balance(&vanna::liquidity_vault(&USDC_MINT)),
+        }
+    }
+
     /* DERIVED ACCOUNTING */
 
     /// Outcome tokens of one side the pool holds but has not merged.
@@ -500,9 +778,19 @@ impl Env {
         self.balance(&pool.pool_outcome(is_yes))
     }
 
-    /// The pool's invested balance: its USDC, at par with CASH.
+    /// The pool's Vanna reserve shares.
+    pub fn vanna_shares(&self, pool: &Pool) -> u64 {
+        self.balance(&pool.pool_vanna_shares)
+    }
+
+    /// USDC the pool's reserve shares redeem for now.
+    pub fn vanna_value(&self, pool: &Pool) -> u64 {
+        self.reserve_state().value_of(self.vanna_shares(pool))
+    }
+
+    /// The pool's invested balance: idle USDC plus its reserve position, USDC at par with CASH.
     pub fn invested(&self, pool: &Pool) -> u64 {
-        self.balance(&pool.pool_usdc)
+        self.balance(&pool.pool_usdc) + self.vanna_value(pool)
     }
 
     pub fn total_assets(&self, pool: &Pool, is_yes: bool) -> u64 {
@@ -638,6 +926,56 @@ impl Env {
 
     pub fn decimals(&self, mint: &Pubkey) -> u8 {
         self.svm.get_account(mint).unwrap().data[44]
+    }
+
+    /* VANNA */
+
+    /// `lender` supplies `amount` USDC to Vanna directly, as any lender other than a pool.
+    pub fn vanna_supply(&mut self, lender: &Keypair, amount: u64) -> TransactionResult {
+        self.mint_usdc(&lender.pubkey(), amount);
+        self.send_as(lender, &[vanna::lender_supply(&lender.pubkey(), &USDC_MINT, amount)])
+    }
+
+    /// The test borrower takes `amount` USDC out of the reserve against ample collateral, into its margin's USDC vault.
+    /// Its interest is the yield.
+    pub fn borrow(&mut self, amount: u64) {
+        let b = self.borrower.insecure_clone();
+        let bk = b.pubkey();
+        if !self.account_exists(&vanna::margin(&bk)) {
+            let collateral = 1_000_000 * 10u64.pow(vanna::COLLATERAL_DECIMALS as u32); // $200m
+            let wallet = self.ensure_spl_ata(&bk, &self.collateral_mint.clone());
+            self.credit(&wallet, &self.collateral_mint.clone(), collateral);
+            let ixs = [vanna::create_margin(&bk), vanna::deposit_collateral(&bk, &self.collateral_mint, collateral)];
+            self.send_as(&b, &ixs).expect("borrower setup");
+        }
+        let ix = vanna::borrow(&self.svm, &bk, &USDC_MINT, &self.collateral_mint, amount);
+        self.send_as(&b, &[ix]).expect("borrow");
+    }
+
+    /// The borrower repays everything it owes, principal and interest, from its margin's USDC vault, topped up with
+    /// the interest first (only Circle can mint USDC).
+    pub fn repay_all(&mut self) {
+        let b = self.borrower.insecure_clone();
+        let debt = self.reserve_state().total_borrow;
+        let vault = spl_ata(&vanna::margin(&b.pubkey()), &USDC_MINT);
+        self.credit(&vault, &USDC_MINT, debt + ONE);
+        self.send_as(&b, &[vanna::repay_all_from_margin(&b.pubkey(), &USDC_MINT)]).expect("repay");
+    }
+
+    /// Interest for the pools: the borrower draws `borrowed` USDC and time passes by `seconds`.
+    pub fn earn(&mut self, borrowed: u64, seconds: i64) {
+        self.borrow(borrowed);
+        self.warp(seconds);
+    }
+
+    pub fn set_reserve(&mut self, supply_cap: u64, status: u8) {
+        let admin = self.vanna_admin.insecure_clone();
+        self.send_as(&admin, &[vanna::update_reserve(&admin.pubkey(), &USDC_MINT, supply_cap, status)]).unwrap();
+    }
+
+    pub fn set_vanna_mode(&mut self, mode: u8) {
+        let admin = self.vanna_admin.insecure_clone();
+        self.send_as(&admin, &[vanna::set_operating_mode(&admin.pubkey(), mode)]).unwrap();
     }
 
     /* JUPITER */
@@ -801,7 +1139,11 @@ impl Env {
     }
 
     pub fn pool_pda(market: &Pubkey) -> Pubkey {
-        Pubkey::find_program_address(&[POOL_SEED, market.as_ref()], &outcome_yield_pool::ID).0
+        Self::pool_pda_over(market, &vanna::reserve(&USDC_MINT))
+    }
+
+    pub fn pool_pda_over(market: &Pubkey, reserve: &Pubkey) -> Pubkey {
+        Pubkey::find_program_address(&[POOL_SEED, market.as_ref(), reserve.as_ref()], &outcome_yield_pool::ID).0
     }
 
     pub fn initialize_config_ix(admin: &Pubkey, keeper: &Pubkey, loss_bps: u16) -> Instruction {
@@ -883,9 +1225,15 @@ impl Env {
     /* POOL PROGRAM: POOLS */
 
     pub fn create_pool_ix(&self, payer: &Pubkey, market: &Market) -> (Instruction, Pool) {
-        let pool = Self::pool_pda(&market.market);
+        self.create_pool_ix_over(payer, market, &vanna::reserve(&USDC_MINT))
+    }
+
+    /// `create_pool` naming `reserve` as the pool's Vanna reserve, with the pool derived from it.
+    pub fn create_pool_ix_over(&self, payer: &Pubkey, market: &Market, reserve: &Pubkey) -> (Instruction, Pool) {
+        let pool = Self::pool_pda_over(&market.market, reserve);
         let yes_share_mint = Pubkey::find_program_address(&[YES_SHARES_SEED, pool.as_ref()], &outcome_yield_pool::ID).0;
         let no_share_mint = Pubkey::find_program_address(&[NO_SHARES_SEED, pool.as_ref()], &outcome_yield_pool::ID).0;
+        let vanna_share_mint = vanna::share_mint(&USDC_MINT);
         let p = Pool {
             pool,
             market: *market,
@@ -895,13 +1243,16 @@ impl Env {
             pool_yes: ata(&pool, &market.yes_mint),
             pool_no: ata(&pool, &market.no_mint),
             pool_usdc: spl_ata(&pool, &USDC_MINT),
+            pool_vanna_shares: spl_ata(&pool, &vanna_share_mint),
         };
         let ix = pool_ix(
             outcome_yield_pool::accounts::CreatePool {
                 payer: *payer,
                 allowed_market: Self::allowed_market_pda(&market.market),
                 market: market.market,
+                vanna_reserve: *reserve,
                 usdc_mint: USDC_MINT,
+                vanna_share_mint,
                 collateral_mint: CASH_MINT,
                 yes_mint: market.yes_mint,
                 no_mint: market.no_mint,
@@ -912,6 +1263,7 @@ impl Env {
                 pool_yes: p.pool_yes,
                 pool_no: p.pool_no,
                 pool_usdc: p.pool_usdc,
+                pool_vanna_shares: p.pool_vanna_shares,
                 token_program: TOKEN_2022,
                 spl_token_program: SPL_TOKEN,
                 associated_token_program: ATA_PROGRAM,
@@ -934,6 +1286,29 @@ impl Env {
         let market = self.create_market();
         self.allow_market(&market).unwrap();
         self.create_pool(&market).unwrap()
+    }
+
+    /// The four accounts that price the pool's position, and all `deposit` takes of Vanna.
+    pub fn vanna_position(pool: &Pool) -> outcome_yield_pool::accounts::VannaPosition {
+        outcome_yield_pool::accounts::VannaPosition {
+            vanna_program: VANNA_PROGRAM_ID,
+            vanna_reserve: vanna::reserve(&USDC_MINT),
+            pool_usdc: pool.pool_usdc,
+            pool_vanna_shares: pool.pool_vanna_shares,
+        }
+    }
+
+    pub fn vanna_metas(pool: &Pool) -> outcome_yield_pool::accounts::VannaAccounts {
+        outcome_yield_pool::accounts::VannaAccounts {
+            position: Self::vanna_position(pool),
+            vanna_protocol_config: vanna::protocol_config(),
+            usdc_mint: USDC_MINT,
+            vanna_liquidity_vault: vanna::liquidity_vault(&USDC_MINT),
+            vanna_share_mint: vanna::share_mint(&USDC_MINT),
+            spl_token_program: SPL_TOKEN,
+            associated_token_program: ATA_PROGRAM,
+            system_program: SYSTEM_PROGRAM,
+        }
     }
 
     fn predict_metas(pool: &Pool) -> outcome_yield_pool::accounts::PredictAccounts {
@@ -960,7 +1335,7 @@ impl Env {
                 pool_outcome: pool.pool_outcome(is_yes),
                 share_mint: pool.share_mint(is_yes),
                 recipient_shares: ata(to, &pool.share_mint(is_yes)),
-                pool_usdc: pool.pool_usdc,
+                vanna: Self::vanna_position(pool),
                 token_program: TOKEN_2022,
             },
             outcome_yield_pool::instruction::Deposit { is_yes, amount },
@@ -982,17 +1357,17 @@ impl Env {
         self.loss_budget(pool).used_at(self.now())
     }
 
-    /// `merge` of every complete set the pool holds.
+    /// `merge_and_deposit` of every complete set the pool holds.
     pub fn merge_ix(&self, pool: &Pool, caller: &Pubkey, route: Route) -> Instruction {
         self.merge_ix_max(pool, caller, route, u64::MAX)
     }
 
-    /// `merge` of at most `max_sets` complete sets.
+    /// `merge_and_deposit` of at most `max_sets` complete sets.
     pub fn merge_ix_max(&self, pool: &Pool, caller: &Pubkey, route: Route, max_sets: u64) -> Instruction {
         self.merge_ix_in(pool, caller, route, max_sets, None)
     }
 
-    /// `merge` passing `group` as the market's World Group (`None`: a standalone market).
+    /// `merge_and_deposit` passing `group` as the market's World Group (`None`: a standalone market).
     pub fn merge_ix_in(
         &self,
         pool: &Pool,
@@ -1002,17 +1377,17 @@ impl Env {
         group: Option<Pubkey>,
     ) -> Instruction {
         let mut ix = pool_ix(
-            outcome_yield_pool::accounts::Merge {
+            outcome_yield_pool::accounts::MergeAndDeposit {
                 caller: *caller,
                 config: Self::config_pda(),
                 pool: pool.pool,
                 predict: Self::predict_metas(pool),
                 group,
-                pool_usdc: pool.pool_usdc,
+                vanna: Self::vanna_metas(pool),
                 jupiter_program: JUPITER_PROGRAM_ID,
                 token_program: TOKEN_2022,
             },
-            outcome_yield_pool::instruction::Merge { swap_data: route.data, max_sets },
+            outcome_yield_pool::instruction::MergeAndDeposit { swap_data: route.data, max_sets },
         );
         ix.accounts.extend(route.accounts);
         ix
@@ -1069,7 +1444,7 @@ impl Env {
                 owner_shares: ata(owner, &pool.share_mint(is_yes)),
                 recipient_outcome: ata(to, &pool.outcome_mint(is_yes)),
                 predict: Self::predict_metas(pool),
-                pool_usdc: pool.pool_usdc,
+                vanna: Self::vanna_metas(pool),
                 jupiter_program: JUPITER_PROGRAM_ID,
                 token_program: TOKEN_2022,
             },

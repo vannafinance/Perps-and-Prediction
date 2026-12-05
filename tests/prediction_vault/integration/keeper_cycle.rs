@@ -1,6 +1,8 @@
 //! R2-12 (Medium, privileged; from PV-02) and R2-24 (Low; from PV-03), in the vault's own harness: live prediCt,
-//! Jupiter and the CASH/USDC whirlpool as real bytecode. They assert the fixes: a per-pool loss budget for below-par
-//! merges (`LossBudget`, `MERGE_LOSS_BUDGET_BPS` per `MERGE_LOSS_WINDOW_SECS`) and `merge(swap_data, max_sets)`.
+//! Jupiter and the CASH/USDC whirlpool as real bytecode, and the current Vanna core. Written against 9f6e95a, where they
+//! failed; they now assert the fixes: a per-pool loss budget for below-par merges (`LossBudget`, `MERGE_LOSS_BUDGET_BPS`
+//! per `MERGE_LOSS_WINDOW_SECS`) and `merge_and_deposit(swap_data, max_sets)`. Also a pure cross-check that the core
+//! R2-04 test replicates this crate's own Vanna arithmetic.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
@@ -260,33 +262,37 @@ fn r2_24_a_backlog_the_swap_cannot_absorb_in_one_route_does_not_block_every_merg
     assert!(full.is_err(), "setup: the whole backlog cannot be swapped in one route");
 
     // The fix: merge part of the backlog. Books before and after must differ by exactly the part merged and its cost.
-    let before =
-        (env.dangling(&p, true), env.dangling(&p, false), env.balance(&p.pool_usdc), env.total_assets(&p, true));
+    let before = (env.dangling(&p, true), env.dangling(&p, false), env.reserve_state(), env.total_assets(&p, true));
     let partial = env.merge_part_as(&p, &keeper, fillable);
     let partial_err = format!("{:?}", partial.as_ref().err().map(|f| &f.err));
     println!(
-        "R2-24: backlog {sets} sets; full route -> {:?}; merge(max_sets = {fillable}) -> {}",
+        "R2-24: backlog {sets} sets; full route -> {:?}; merge_and_deposit(max_sets = {fillable}) -> {}",
         full.err().map(|f| f.err),
         if partial.is_ok() { "ok".to_string() } else { partial_err.clone() }
     );
     assert!(
         partial.is_ok(),
         "R2-24: with {sets} sets waiting and the swap unable to take them in one route, a keeper merge of the \
-         {fillable} the market fills at {cost_bps:.3} bps is refused ({partial_err}), and Alice's and Bob's \
-         matched sets stay unmerged until the whale leaves"
+         {fillable} the market fills at {cost_bps:.3} bps is refused ({partial_err}), and Alice's and Bob's deposits \
+         earn nothing until the whale leaves"
     );
-    let usdc_out = env.balance(&p.pool_usdc) - before.2;
+    let r = env.reserve_state();
+    let usdc_out = r.accounted_liquidity - before.2.accounted_liquidity; // the pool held no idle USDC before
     let loss = fillable - usdc_out;
     assert_eq!((env.dangling(&p, true), env.dangling(&p, false)), (before.0 - fillable, before.1 - fillable));
     assert_eq!(env.complete_sets(&p), sets - fillable, "the rest of the backlog waits, untouched");
-    assert_eq!(env.balance(&p.pool_cash), 0, "every merged CASH swapped");
+    assert_eq!(
+        (env.balance(&p.pool_cash), env.balance(&p.pool_usdc)),
+        (0, 0),
+        "every merged CASH swapped, every USDC lent"
+    );
     assert!(
         usdc_out + 5 >= filled && usdc_out <= filled + 5,
         "the part swapped at the quoted price: {usdc_out} vs {filled}"
     );
-    // Each side lost exactly the swap's cost.
+    // Each side lost exactly the swap's cost, less Vanna's share rounding (under a unit per lender).
     let side_drop = before.3 - env.total_assets(&p, true);
-    assert_eq!(side_drop, loss, "side fell {side_drop} for a {loss} swap cost");
+    assert!(side_drop >= loss && side_drop - loss <= 2, "side fell {side_drop} for a {loss} swap cost");
     // And the loss budget was charged that cost (beyond fee rounding) against the pool's assets at the merge.
     let charged = (loss - SWAP_DUST_UNITS) as u128 * LOSS_PPB as u128;
     assert_eq!(env.loss_budget_used(&p) as u128, charged.div_ceil(fillable as u128));
@@ -299,9 +305,9 @@ fn r2_24_a_backlog_the_swap_cannot_absorb_in_one_route_does_not_block_every_merg
     );
 
     // max_sets of 0 is a no-op; Alice and the whale still exit at par from dangling tokens.
-    let snapshot = (env.dangling(&p, true), env.balance(&p.pool_usdc));
+    let snapshot = (env.dangling(&p, true), env.reserve_state());
     env.merge_part_as(&p, &keeper, 0).unwrap();
-    assert_eq!((env.dangling(&p, true), env.balance(&p.pool_usdc)), snapshot);
+    assert_eq!((env.dangling(&p, true), env.reserve_state()), snapshot);
     let owner = alice.pubkey();
     let expected = env.preview_redeem(&p, true, a);
     assert_eq!(env.try_redeem_with(&p, &alice, &owner, true, a, &owner, Route::none()).unwrap(), expected);
@@ -309,4 +315,18 @@ fn r2_24_a_backlog_the_swap_cannot_absorb_in_one_route_does_not_block_every_merg
     let expected = env.preview_redeem(&p, true, half);
     assert!(expected <= env.dangling(&p, true));
     assert_eq!(env.try_redeem_with(&p, &whale, &w, true, half, &w, Route::none()).unwrap(), expected);
+}
+
+#[test]
+fn r2_04_ok_the_core_replica_is_this_crates_own_vanna_arithmetic() {
+    // The numbers the core's R2-04 test measured on real Vanna (L, total_supply_shares T, gap),
+    // run through the vault's compiled functions as the fixed vault calls them (on T): the same share counts the core
+    // replica sends, so the core replica is exact. Vanna pays floor(shares * L / T) >= gap for each.
+    use outcome_yield_pool::interface::vanna::{assets_to_shares_up, shares_to_assets_down};
+    let (l, t) = (107_869_771_457u64, 100_000_000_000u64);
+    assert_eq!(assets_to_shares_up(100 * ONE, t, l).unwrap(), 92_704_378);
+    assert_eq!(assets_to_shares_up(10_000 * ONE, t, l).unwrap(), 9_270_437_738);
+    assert_eq!(shares_to_assets_down(90_000_000_000, t, l).unwrap(), 97_082_794_311);
+    // After 10,000,000 shares were burned at a share price of 1: the 1 USDC exit asks for 1,000,000 shares.
+    assert_eq!(assets_to_shares_up(ONE, 100_010_000_000, 100_010_000_000).unwrap(), 1_000_000);
 }

@@ -2,18 +2,21 @@
 //! and share accounting.
 //!
 //! Where the Solidity pool deposits merged collateral straight into its ERC-4626 vault, this one swaps the merged CASH
-//! into USDC through Jupiter and holds it, and a redemption that runs short of dangling tokens swaps USDC back into
-//! CASH before splitting it. USDC counts at par with CASH, and every swap is checked against par, so the swap never
-//! moves a side's accounting: what a side holds is its dangling tokens plus the whole invested balance, exactly as in
-//! Solidity.
+//! into USDC through Jupiter and lends it in Vanna's USDC reserve, and a redemption that runs short of dangling tokens
+//! swaps USDC back into CASH before splitting it. USDC counts at par with CASH, and every swap is checked against par,
+//! so the swap never moves a side's accounting: what a side holds is its dangling tokens plus the whole invested
+//! balance, exactly as in Solidity.
 
 use crate::interface::jupiter::{self, Leg};
 use crate::interface::predict::{self, SetAccounts};
 use crate::interface::token;
+use crate::interface::vanna::{self, Vanna};
 use crate::libraries::shares_math::{checked_add, to_assets_down, to_shares_down};
 // `state` by name too: two events share their names with the instructions' account structs defined here.
 use crate::state::{self, *};
 use anchor_lang::prelude::*;
+use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token::Token;
 use anchor_spl::token_2022::Token2022;
 use anchor_spl::token_interface::{Mint, TokenAccount};
 
@@ -100,6 +103,114 @@ impl<'info> PredictAccounts<'info> {
     }
 }
 
+/// The pool's position in Vanna's USDC reserve: everything a price needs, and all `deposit` takes.
+#[derive(Accounts)]
+pub struct VannaPosition<'info> {
+    /// CHECK: key checked against `VANNA_PROGRAM_ID`.
+    pub vanna_program: UncheckedAccount<'info>,
+    /// CHECK: key checked against `pool.vanna_reserve`; writable because every read refreshes it first.
+    #[account(mut)]
+    pub vanna_reserve: UncheckedAccount<'info>,
+    /// CHECK: key checked against `pool.pool_usdc`.
+    #[account(mut)]
+    pub pool_usdc: UncheckedAccount<'info>,
+    /// CHECK: key checked against `pool.pool_vanna_shares`.
+    #[account(mut)]
+    pub pool_vanna_shares: UncheckedAccount<'info>,
+}
+
+impl<'info> VannaPosition<'info> {
+    pub fn validate(&self, pool: &Pool) -> Result<()> {
+        require_keys_eq!(self.vanna_program.key(), VANNA_PROGRAM_ID, PoolError::AccountMismatch);
+        require_keys_eq!(self.vanna_reserve.key(), pool.vanna_reserve, PoolError::AccountMismatch);
+        require_keys_eq!(self.pool_usdc.key(), pool.pool_usdc, PoolError::AccountMismatch);
+        require_keys_eq!(self.pool_vanna_shares.key(), pool.pool_vanna_shares, PoolError::AccountMismatch);
+        Ok(())
+    }
+
+    /// USDC the pool's reserve shares would redeem for now, priced exactly as `lender_redeem` prices them: on
+    /// `total_supply_shares`, which the share mint's supply understates. Short-circuits on an empty position, so a pool
+    /// that holds no shares never calls into Vanna and cannot be blocked by it (Solidity: `_investedBalance`).
+    pub fn position_value(&self) -> Result<u64> {
+        let shares = token::amount(self.pool_vanna_shares.as_ref())?;
+        if shares == 0 {
+            return Ok(0);
+        }
+        vanna::refresh(self.vanna_program.as_ref(), self.vanna_reserve.as_ref())?;
+        let reserve = vanna::read_reserve(self.vanna_reserve.as_ref())?;
+        vanna::shares_to_assets_down(shares, reserve.total_supply_shares, reserve.lender_total_assets)
+    }
+
+    /// The pool's invested balance in CASH units: idle USDC plus the reserve position, each USDC counted at par. Every
+    /// swap that converts between the two is checked against the same par, so no swap can make this overstate what
+    /// the pool can pay. Each unit splits back into one token of either side, so both sides count all of it.
+    pub fn invested(&self) -> Result<u64> {
+        checked_add(token::amount(self.pool_usdc.as_ref())?, self.position_value()?)
+    }
+}
+
+/// The pool's position plus what Vanna's `lender_supply` / `lender_redeem` need.
+#[derive(Accounts)]
+pub struct VannaAccounts<'info> {
+    pub position: VannaPosition<'info>,
+    /// CHECK: key checked against `pool.vanna_protocol_config`.
+    pub vanna_protocol_config: UncheckedAccount<'info>,
+    /// CHECK: key checked against `USDC_MINT`.
+    pub usdc_mint: UncheckedAccount<'info>,
+    /// CHECK: key checked against `pool.vanna_liquidity_vault`.
+    #[account(mut)]
+    pub vanna_liquidity_vault: UncheckedAccount<'info>,
+    /// CHECK: key checked against `pool.vanna_share_mint`.
+    #[account(mut)]
+    pub vanna_share_mint: UncheckedAccount<'info>,
+    pub spl_token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+impl<'info> VannaAccounts<'info> {
+    pub fn validate(&self, pool: &Pool) -> Result<()> {
+        self.position.validate(pool)?;
+        require_keys_eq!(self.vanna_protocol_config.key(), pool.vanna_protocol_config, PoolError::AccountMismatch);
+        require_keys_eq!(self.usdc_mint.key(), USDC_MINT, PoolError::AccountMismatch);
+        require_keys_eq!(self.vanna_liquidity_vault.key(), pool.vanna_liquidity_vault, PoolError::AccountMismatch);
+        require_keys_eq!(self.vanna_share_mint.key(), pool.vanna_share_mint, PoolError::AccountMismatch);
+        Ok(())
+    }
+
+    pub fn vanna<'a>(&'a self, pool: &'a AccountInfo<'info>) -> Vanna<'a, 'info> {
+        Vanna {
+            program: self.position.vanna_program.as_ref(),
+            protocol_config: self.vanna_protocol_config.as_ref(),
+            reserve: self.position.vanna_reserve.as_ref(),
+            usdc_mint: self.usdc_mint.as_ref(),
+            liquidity_vault: self.vanna_liquidity_vault.as_ref(),
+            share_mint: self.vanna_share_mint.as_ref(),
+            lender: pool,
+            lender_usdc: self.position.pool_usdc.as_ref(),
+            lender_shares: self.position.pool_vanna_shares.as_ref(),
+            token_program: self.spl_token_program.as_ref(),
+            associated_token_program: self.associated_token_program.as_ref(),
+            system_program: self.system_program.as_ref(),
+        }
+    }
+
+    /// Makes at least `amount` USDC idle in the pool, redeeming the fewest reserve shares that cover the gap:
+    /// `ceil(gap * T / L)` on Vanna's `total_supply_shares`, which Vanna pays `floor(shares * L / T) >= gap` for, so its
+    /// `min_assets_out = gap` check always holds. Assumes `position_value` already refreshed the reserve in this
+    /// instruction, so Vanna's own accrual adds nothing before it prices the redemption (Solidity: `withdraw`).
+    pub fn ensure_idle_usdc(&self, pool: &AccountInfo<'info>, amount: u64, signer: &[&[&[u8]]]) -> Result<()> {
+        let idle = token::amount(self.position.pool_usdc.as_ref())?;
+        if idle >= amount {
+            return Ok(());
+        }
+        let gap = amount - idle;
+        let reserve = vanna::read_reserve(self.position.vanna_reserve.as_ref())?;
+        let shares = vanna::assets_to_shares_up(gap, reserve.total_supply_shares, reserve.lender_total_assets)?;
+        self.vanna(pool).redeem(shares, gap, signer)
+    }
+}
+
 /* DEPOSIT */
 
 #[derive(Accounts)]
@@ -124,24 +235,23 @@ pub struct DepositOutcome<'info> {
     /// Receives the shares; its owner is the depositor's chosen recipient.
     #[account(mut, token::mint = share_mint, token::token_program = token_program)]
     pub recipient_shares: Box<InterfaceAccount<'info, TokenAccount>>,
-    /// CHECK: the pool's USDC account, checked by key: the invested balance a price counts.
-    #[account(address = pool.pool_usdc @ PoolError::AccountMismatch)]
-    pub pool_usdc: UncheckedAccount<'info>,
+    pub vanna: VannaPosition<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
 /// Credits `amount` outcome tokens of one side and mints that side's shares, priced against the side as it stood
 /// before they arrived. Unlike the Solidity pool it does not merge: Solana cannot catch a failed CPI, so a merge here
-/// would let a refusing swap block deposits, and the merge's swap route is built off-chain anyway. Append `merge` to
-/// the same transaction to rebalance, or leave it out to defer the merge.
+/// would let a refusing swap or reserve block deposits, and the merge's swap route is built off-chain anyway. Append
+/// `merge_and_deposit` to the same transaction to rebalance, or leave it out to defer the merge.
 pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Result<()> {
     let a = &ctx.accounts;
     let pool = &a.pool;
     require!(amount > 0, PoolError::ZeroAmount);
+    a.vanna.validate(pool)?;
 
     // Price against the side as it stood before these tokens arrived.
     let dangling_before = token::amount(&a.pool_outcome)?;
-    let total_assets_before = checked_add(dangling_before, token::amount(&a.pool_usdc)?)?;
+    let total_assets_before = checked_add(dangling_before, a.vanna.invested()?)?;
     let total_shares = a.share_mint.supply;
 
     let token_program = a.token_program.to_account_info();
@@ -184,40 +294,44 @@ pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Resul
 /* MERGE */
 
 #[derive(Accounts)]
-pub struct Merge<'info> {
+pub struct MergeAndDeposit<'info> {
     /// Anyone. The config's keeper alone may accept a CASH -> USDC price below par.
     pub caller: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
-    /// Writable because prediCt requires its `merge` signer to be; the merge also charges its loss budget.
+    /// Writable because prediCt requires its `merge` signer to be, and so does Vanna's `lender_supply`; the merge also
+    /// charges its loss budget.
     #[account(mut)]
     pub pool: Box<Account<'info, Pool>>,
     pub predict: PredictAccounts<'info>,
     /// CHECK: the World Group (owner and discriminator checked) that owns the market's CASH vault, for a market inside
     /// a Group; omitted for a standalone market.
     pub group: Option<UncheckedAccount<'info>>,
-    /// CHECK: key checked against `pool.pool_usdc`: where the swap's USDC lands.
-    #[account(mut, address = pool.pool_usdc @ PoolError::AccountMismatch)]
-    pub pool_usdc: UncheckedAccount<'info>,
+    pub vanna: VannaAccounts<'info>,
     /// CHECK: key checked against `JUPITER_PROGRAM_ID`.
     pub jupiter_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
-/// Merges up to `max_sets` of the complete sets the pool holds into CASH through prediCt and swaps exactly that CASH
-/// into USDC with the caller's Jupiter route (`swap_data`, route accounts in `remaining_accounts`), which the pool holds
-/// (Solidity: `mergeAndDeposit`). A no-op when there is no complete set or `max_sets` is 0. Pass `u64::MAX` to merge
-/// them all; a smaller `max_sets` lets a backlog larger than one route can swap be merged in parts, and the sets left
-/// over stay as they were. A market whose CASH vault belongs to a World Group passes the Group.
+/// Merges up to `max_sets` of the complete sets the pool holds into CASH through prediCt, swaps exactly that CASH into
+/// USDC with the caller's Jupiter route (`swap_data`, route accounts in `remaining_accounts`) and supplies all the
+/// pool's USDC to Vanna (Solidity: `mergeAndDeposit`). A no-op when there is no complete set or `max_sets` is 0. Pass
+/// `u64::MAX` to merge them all; a smaller `max_sets` lets a backlog larger than one route can swap be merged in parts,
+/// and the sets left over stay as they were. A market whose CASH vault belongs to a World Group passes the Group.
 ///
 /// The pool counts USDC at par, so the swap must return at least one USDC per CASH merged, less `SWAP_DUST_UNITS` of fee
 /// rounding. Only the config's keeper may accept less, by at most `max_swap_loss_bps`: anyone else could route the swap
 /// through a venue they price and keep the difference, at the expense of both sides. Whatever a merge loses beyond the
 /// fee rounding is charged to the pool's loss budget, which refuses the merge once below-par merges have cost the pool
 /// `MERGE_LOSS_BUDGET_BPS` within its refill window.
-pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_sets: u64) -> Result<()> {
+pub fn merge_and_deposit<'info>(
+    ctx: Context<'info, MergeAndDeposit<'info>>,
+    swap_data: Vec<u8>,
+    max_sets: u64,
+) -> Result<()> {
     let a = &mut *ctx.accounts;
     a.predict.validate(&a.pool)?;
+    a.vanna.validate(&a.pool)?;
     // Who signs for the CASH vault decides which prediCt merge applies: the market itself, or its World Group.
     let vault_owner = predict::token_account_owner(&a.predict.market_cash_vault)?;
     let group = a.group.as_ref().map(|g| g.to_account_info());
@@ -246,7 +360,7 @@ pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_s
 
     // The pool's assets as this merge finds them, in CASH units: everything already invested plus the sets it merges.
     // Every holder's side holds at least this much, so a loss measured against it is at least each holder's share.
-    let assets = checked_add(token::amount(&a.pool_usdc)?, complete_sets)?;
+    let assets = checked_add(a.vanna.position.invested()?, complete_sets)?;
 
     let cash_before = token::amount(&a.predict.pool_cash)?;
     let set = a.predict.set_accounts(&pool_info, &token_program);
@@ -265,13 +379,18 @@ pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_s
         &pool_info,
         signer,
         Leg { account: a.predict.pool_cash.as_ref(), mint: CASH_MINT },
-        Leg { account: a.pool_usdc.as_ref(), mint: USDC_MINT },
+        Leg { account: a.vanna.position.pool_usdc.as_ref(), mint: USDC_MINT },
     )?;
     require!(swap.amount_in == complete_sets, PoolError::SwapAmountMismatch);
     let loss_bps = a.config.swap_loss_bps(&caller) as u128;
     let min_out = ((complete_sets as u128 * (BASIS_POINTS as u128 - loss_bps) / BASIS_POINTS as u128) as u64)
         .saturating_sub(SWAP_DUST_UNITS);
     require!(swap.amount_out >= min_out, PoolError::SwapBelowMinimum);
+
+    // Supply every USDC the pool holds, including dust left idle by earlier redemptions. The share count Vanna mints
+    // is not checked: it rounds against the pool by under one share, as the Solidity vault's deposit may.
+    let usdc_supplied = token::amount(a.vanna.position.pool_usdc.as_ref())?;
+    a.vanna.vanna(&pool_info).supply(usdc_supplied, signer)?;
 
     // What the swap cost against par, beyond the fee rounding every swap is forgiven. Only the keeper's allowance lets
     // a merge lose that, and the pool's budget caps how much it may lose in total.
@@ -281,11 +400,12 @@ pub fn merge<'info>(ctx: Context<'info, Merge<'info>>, swap_data: Vec<u8>, max_s
         budget.charge(loss, assets, Clock::get()?.unix_timestamp)?;
     }
 
-    emit!(state::Merge {
+    emit!(state::MergeAndDeposit {
         pool: pool_key,
         caller,
         complete_sets,
         usdc_received: swap.amount_out,
+        usdc_supplied,
         loss,
         loss_budget_used_ppb: budget.used_ppb,
     });
@@ -312,16 +432,14 @@ pub struct RedeemOutcome<'info> {
     )]
     pub recipient_outcome: Box<InterfaceAccount<'info, TokenAccount>>,
     pub predict: PredictAccounts<'info>,
-    /// CHECK: key checked against `pool.pool_usdc`: what a shortfall is swapped from.
-    #[account(mut, address = pool.pool_usdc @ PoolError::AccountMismatch)]
-    pub pool_usdc: UncheckedAccount<'info>,
+    pub vanna: VannaAccounts<'info>,
     /// CHECK: key checked against `JUPITER_PROGRAM_ID` when a swap is needed.
     pub jupiter_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
 }
 
 /// Burns `shares` of one side and pays out that side's outcome tokens (Solidity: `redeem`). Pays from dangling tokens
-/// first. On a shortfall it swaps the pool's USDC into CASH with the caller's Jupiter route (`swap_data`,
+/// first. On a shortfall it redeems USDC from Vanna, swaps it into CASH with the caller's Jupiter route (`swap_data`,
 /// accounts in `remaining_accounts`; ignored when no swap is needed) and splits the CASH into fresh YES/NO pairs. The
 /// other half of each pair stays in the pool as the opposite side's dangling tokens, so that side keeps its assets.
 ///
@@ -339,13 +457,14 @@ pub fn redeem<'info>(
     let pool = &a.pool;
     require!(shares > 0, PoolError::ZeroAmount);
     a.predict.validate(pool)?;
+    a.vanna.validate(pool)?;
     let pool_info = pool.to_account_info();
 
     // Each unit of invested USDC splits back into one token of this side, so the side's assets are its dangling tokens
     // plus the whole invested balance.
     let pool_outcome = a.predict.pool_outcome(is_yes);
     let dangling = token::amount(pool_outcome)?;
-    let total_assets = checked_add(dangling, token::amount(&a.pool_usdc)?)?;
+    let total_assets = checked_add(dangling, a.vanna.position.invested()?)?;
     let assets = to_assets_down(shares, total_assets, a.share_mint.supply)?;
 
     // Token-2022 runs the authorization: the signer must own the share account or be its delegate for `shares`.
@@ -362,7 +481,7 @@ pub fn redeem<'info>(
     let seeds = pool.seeds(&bump);
     let signer = &[&seeds[..]];
 
-    // Only swap when the dangling tokens cannot cover the payout. The opposite side needs no bookkeeping: the
+    // Only touch Vanna when the dangling tokens cannot cover the payout. The opposite side needs no bookkeeping: the
     // split physically mints its tokens, at the instant it mints them.
     let (mut usdc_swapped, mut cash_received) = (0, 0);
     if dangling < assets {
@@ -371,13 +490,14 @@ pub fn redeem<'info>(
         let slack = (shortfall as u128 * SWAP_SLACK_PPM as u128 / 1_000_000) as u64 + SWAP_SLACK_UNITS;
         require!(usdc_in >= shortfall && usdc_in - shortfall <= slack, PoolError::SwapAmountMismatch);
 
+        a.vanna.ensure_idle_usdc(&pool_info, usdc_in, signer)?;
         let swap = jupiter::swap(
             &a.jupiter_program,
             ctx.remaining_accounts,
             swap_data,
             &pool_info,
             signer,
-            Leg { account: a.pool_usdc.as_ref(), mint: USDC_MINT },
+            Leg { account: a.vanna.position.pool_usdc.as_ref(), mint: USDC_MINT },
             Leg { account: a.predict.pool_cash.as_ref(), mint: CASH_MINT },
         )?;
         require!(swap.amount_out >= swap.amount_in.saturating_sub(SWAP_DUST_UNITS), PoolError::SwapBelowMinimum);

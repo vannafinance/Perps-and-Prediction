@@ -1,8 +1,8 @@
 /**
- * The Prediction Earn Vault deploy, end to end: World's prediCt and its snapshotted markets
- * (`tests/fixtures/prediction/world`) in the mainnet stand-in, then the vault deployed and set up from
- * `config/prediction-vault.json`. The test checks that every market gets its pool, that a second run finds nothing to
- * do, and that a policy change is one step.
+ * The Prediction Earn Vault deploy, end to end: Vanna deployed from `config/mainnet.json` in the mainnet stand-in,
+ * World's prediCt and its snapshotted markets beside it (`tests/fixtures/prediction/world`), then the vault deployed
+ * and set up from `config/prediction-vault.json`. The test checks that every market's pool lends in Vanna's USDC
+ * reserve, that a second run finds nothing to do, and that a policy change is one step.
  *
  *   npm test          (needs the Vanna programs and outcome_yield_pool built: target/deploy/*.so)
  */
@@ -16,9 +16,11 @@ import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/sp
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { LiteSVM } from "litesvm";
 import { REPO_DIR } from "../src/lib/chain";
-import { loadConfig } from "../src/lib/config";
-import { createContext } from "../src/deploy/context";
-import { execute, Mode } from "../src/deploy/run";
+import { loadConfig, NetworkConfig, pythFeedsOf } from "../src/lib/config";
+import { protocolConfigPda, reservePda, shareMintPda } from "../src/lib/pda";
+import { protocolProgram } from "../src/protocols";
+import { createContext, fetchCore } from "../src/deploy/context";
+import { execute, Mode, plan } from "../src/deploy/run";
 import {
   allowedMarketPda,
   CASH_MINT,
@@ -37,6 +39,8 @@ import {
   readMarket,
   run,
   upgradeableProgramAccounts,
+  USDC_MINT,
+  VANNA_PROGRAM_ID,
   VAULT_ELF,
   vaultId,
   vaultPlan,
@@ -72,16 +76,22 @@ function deployVault(svm: LiteSVM, program: PublicKey, authority: PublicKey): vo
   svm.warpToSlot(svm.getClock().slot + 1n);
 }
 
-/** World's markets in the mainnet stand-in: what the vault deploys onto. `ctx` sends, as for `npm run deploy`. */
+/** Vanna live from `config/mainnet.json`, with World beside it: what the vault deploys onto. */
 async function setUp() {
   const chain = mainnetStandIn();
   const admin = chain.funded();
-  const ctx = createContext(loadConfig("mainnet"), chain.conn, admin);
+  chain.setUpgradeAuthority(admin.publicKey);
+  const cfg: NetworkConfig = loadConfig("mainnet");
+  cfg.protocol.treasury = Keypair.generate().publicKey.toBase58();
+  chain.pushPrices(pythFeedsOf(cfg).map((feed) => feed.id));
+  for (const name of cfg.integrations) chain.markExecutable(protocolProgram(name));
+  const ctx = createContext(cfg, chain.conn, admin);
+  assert.equal(await execute(ctx, await plan(ctx), SEND), 0, "Vanna deploys from config/mainnet.json");
   loadWorld(chain.svm);
   return { chain, admin, ctx };
 }
 
-test("the vault deploys from config/prediction-vault.json, every market gets its pool, and a second run has nothing to do", async () => {
+test("the vault deploys from config/prediction-vault.json, every pool lends in Vanna's USDC reserve, and a second run has nothing to do", async () => {
   const { chain, admin, ctx } = await setUp();
   const vaultCfg = loadVaultConfig();
   const vault = createVaultContext(vaultCfg, chain.conn, admin);
@@ -103,6 +113,9 @@ test("the vault deploys from config/prediction-vault.json, every market gets its
   assert.equal(config.maxSwapLossBps, vaultCfg.maxSwapLossBps);
   assert.ok(config.pendingAdmin.equals(PublicKey.default), "no admin handover is open");
 
+  const usdcReserve = reservePda(USDC_MINT)[0];
+  const reserve = await fetchCore(ctx, "reserve", usdcReserve);
+  assert.ok(ctx.core.programId.equals(VANNA_PROGRAM_ID), "the vault is built for this Vanna");
   for (const [name, spec] of Object.entries(vaultCfg.markets)) {
     const market = new PublicKey(spec.market);
     const view = await readMarket(chain.conn, name, market);
@@ -110,8 +123,12 @@ test("the vault deploys from config/prediction-vault.json, every market gets its
     const a = poolAccounts(program, market, view);
     const pool: any = await (vault.vault.account as any).pool.fetch(a.pool);
     assert.ok(pool.market.equals(market));
+    assert.ok(pool.vannaReserve.equals(usdcReserve), `the ${name} pool lends in Vanna's USDC reserve`);
+    assert.ok(pool.vannaProtocolConfig.equals(protocolConfigPda()[0]));
+    assert.ok(pool.vannaLiquidityVault.equals(reserve.liquidityVault));
+    assert.ok(pool.vannaShareMint.equals(shareMintPda(USDC_MINT)[0]));
     assert.ok(pool.yesMint.equals(view.yesMint) && pool.noMint.equals(view.noMint), `${name} outcome mints`);
-    for (const key of ["poolCash", "poolYes", "poolNo", "poolUsdc", "yesShareMint", "noShareMint"] as const) {
+    for (const key of ["poolCash", "poolYes", "poolNo", "poolUsdc", "poolVannaShares", "yesShareMint", "noShareMint"] as const) {
       assert.ok(pool[key].equals(a[key]), `${name} ${key}`);
       assert.ok(await chain.conn.getAccountInfo(a[key]), `${name} ${key} exists`);
     }

@@ -1,4 +1,4 @@
-//! Pools never reach each other's funds, even though every pool swaps through the same route.
+//! Pools never reach each other's funds, even though every pool lends into the same Vanna reserve.
 
 use crate::base::*;
 use outcome_yield_pool::state::PoolError;
@@ -15,7 +15,26 @@ fn deposits_in_one_market_do_not_move_another() {
 
     assert_eq!(env.total_assets(&b, true), 0);
     assert_eq!(env.total_assets(&b, false), 0);
-    assert_eq!(env.invested(&b), 0);
+    assert_eq!(env.vanna_shares(&b), 0);
+}
+
+#[test]
+fn shared_reserve_interest_is_split_by_each_pools_own_shares() {
+    let mut env = Env::new();
+    let a = env.pool;
+    let b = env.create_market_and_pool();
+    let users: Vec<_> = (0..4).map(|_| env.user()).collect();
+    env.deposit(&a, &users[0], true, 30 * ONE);
+    env.deposit(&a, &users[1], false, 30 * ONE);
+    env.deposit(&b, &users[2], true, 10 * ONE);
+    env.deposit(&b, &users[3], false, 10 * ONE);
+    let (a0, b0) = (env.invested(&a), env.invested(&b));
+    env.earn(5_000 * ONE, 60 * 86_400);
+
+    let (a_gain, b_gain) = (env.invested(&a) - a0, env.invested(&b) - b0);
+    assert!(a_gain > 0 && b_gain > 0);
+    let expected = b_gain as f64 * env.vanna_shares(&a) as f64 / env.vanna_shares(&b) as f64;
+    assert!((a_gain as f64 - expected).abs() <= 3.0, "A gained {a_gain}, pro rata says {expected}");
 }
 
 #[test]
@@ -29,7 +48,12 @@ fn a_pool_cannot_be_driven_with_another_pools_accounts() {
     env.deposit(&b, &bob, true, 10 * ONE);
 
     let owner = alice.pubkey();
-    for (from, to) in [(a.pool_yes, b.pool_yes), (a.pool_cash, b.pool_cash), (a.pool_usdc, b.pool_usdc)] {
+    for (from, to) in [
+        (a.pool_yes, b.pool_yes),
+        (a.pool_cash, b.pool_cash),
+        (a.pool_usdc, b.pool_usdc),
+        (a.pool_vanna_shares, b.pool_vanna_shares),
+    ] {
         let route = env.redeem_route(&a, true, shares, RouteKind::Direct);
         let ix = env.redeem_ix(&a, &owner, &owner, true, shares, &owner, route);
         assert_pool_err(env.send_as(&alice, &[swap_account(ix, &from, &to)]), PoolError::AccountMismatch);

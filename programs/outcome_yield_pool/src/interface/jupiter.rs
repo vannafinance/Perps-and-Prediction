@@ -27,7 +27,7 @@
 //! Jupiter encodes an omitted optional account as its own program id.
 
 use crate::interface::token;
-use crate::state::{PoolError, JUPITER_PROGRAM_ID, PREDICT_PROGRAM_ID};
+use crate::state::{PoolError, JUPITER_PROGRAM_ID, PREDICT_PROGRAM_ID, VANNA_PROGRAM_ID};
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::solana_program::program::invoke_signed;
@@ -139,11 +139,14 @@ pub fn swap<'info>(
     require_keys_eq!(keys[plan.destination_mint], destination.mint, PoolError::InvalidSwapAccounts);
 
     // The pool PDA signs this CPI, so nothing else it controls may be reachable: no program that would honour its
-    // signature (this one, prediCt), no account this program owns but the pool itself, and no pool token account
-    // other than the two legs. In particular its YES and NO accounts stay out.
+    // signature (this one, Vanna, prediCt), no account this program owns but the pool itself, and no pool token
+    // account other than the two legs. In particular its YES, NO and Vanna share accounts stay out.
     for account in route_accounts {
         let key = account.key();
-        require!(key != crate::ID && key != PREDICT_PROGRAM_ID, PoolError::InvalidSwapAccounts);
+        require!(
+            key != crate::ID && key != VANNA_PROGRAM_ID && key != PREDICT_PROGRAM_ID,
+            PoolError::InvalidSwapAccounts
+        );
         if *account.owner == crate::ID {
             require_keys_eq!(key, pool.key(), PoolError::InvalidSwapAccounts);
         }

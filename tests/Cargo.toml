@@ -112,7 +112,7 @@ path = "audit_findings/main.rs"
 name = "audit_findings_perena"
 path = "audit_findings/perena/main.rs"
 
-# The Prediction Earn Vault (`programs/outcome_yield_pool`) against World and Jupiter.
+# The Prediction Earn Vault (`programs/outcome_yield_pool`) against these Vanna programs, World and Jupiter.
 [[test]]
 name = "prediction_vault"
 path = "prediction_vault/main.rs"

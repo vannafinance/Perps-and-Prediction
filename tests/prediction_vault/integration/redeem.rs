@@ -5,7 +5,7 @@ use outcome_yield_pool::state::PoolError;
 use outcome_yield_pool::state::SWAP_DUST_UNITS;
 use solana_signer::Signer;
 
-/// Alice 100 YES and Bob 60 NO, merged by the keeper: 40 YES dangle, the pool holds ~60 CASH worth of USDC.
+/// Alice 100 YES and Bob 60 NO, merged by the keeper: 40 YES dangle, ~60 CASH worth of USDC is in Vanna.
 fn funded_pool() -> (Env, Pool, solana_keypair::Keypair, u64, solana_keypair::Keypair, u64) {
     let mut env = Env::new();
     let p = env.pool;
@@ -26,9 +26,10 @@ fn first_depositor_round_trip_is_exact() {
 }
 
 #[test]
-fn redeem_pays_from_dangling_without_swapping() {
+fn redeem_pays_from_dangling_without_touching_vanna() {
     let (mut env, p, alice, a, ..) = funded_pool();
-    let usdc = env.balance(&p.pool_usdc);
+    let vanna_shares = env.vanna_shares(&p);
+    let reserve = env.reserve_state();
 
     // 30% of Alice's claim fits inside the 40 dangling YES, so no route is needed at all.
     let owner = alice.pubkey();
@@ -36,17 +37,18 @@ fn redeem_pays_from_dangling_without_swapping() {
     assert!(expected < env.dangling(&p, true));
     let paid = env.try_redeem_with(&p, &alice, &owner, true, a * 3 / 10, &owner, Route::none()).unwrap();
     assert_eq!(paid, expected);
-    assert_eq!(env.balance(&p.pool_usdc), usdc);
+    assert_eq!(env.vanna_shares(&p), vanna_shares);
+    assert_eq!(env.reserve_state(), reserve);
 }
 
 #[test]
-fn shortfall_is_covered_by_swapping_usdc_and_splitting() {
+fn shortfall_is_covered_by_redeeming_usdc_swapping_and_splitting() {
     let (mut env, p, alice, a, bob, b) = funded_pool();
     let owed = env.preview_redeem(&p, true, a);
     let no_before = env.total_assets(&p, false);
 
     assert_eq!(env.redeem(&p, &alice, true, a), owed);
-    assert!(env.invested(&p) <= SWAP_DUST_UNITS, "the whole position was needed");
+    assert_eq!(env.vanna_shares(&p), 0, "the whole position was needed");
     // The split minted a NO alongside every YES Alice took, and the swap paid at least par, so Bob's side is whole.
     assert!(env.total_assets(&p, false) >= no_before);
     assert_eq!(env.balance(&p.pool_cash), 0);
@@ -60,17 +62,16 @@ fn shortfall_is_covered_by_swapping_usdc_and_splitting() {
 fn redeeming_one_side_never_lowers_the_other_sides_assets() {
     let mut env = Env::new();
     let p = env.pool;
-    let (alice, bob, donor) = (env.user(), env.user(), env.user());
+    let (alice, bob) = (env.user(), env.user());
     let a = env.deposit(&p, &alice, true, 50 * ONE);
     env.deposit(&p, &bob, false, 80 * ONE);
-    env.mint_usdc(&donor.pubkey(), 3 * ONE);
-    env.transfer_usdc(&donor, &p.pool_usdc, 3 * ONE).unwrap();
+    env.earn(5_000 * ONE, 10 * 86_400);
 
     let no_before = env.total_assets(&p, false);
     env.redeem(&p, &alice, true, a);
     let no_after = env.total_assets(&p, false);
-    // At par or better the split hands the NO side at least what it gave up.
-    assert!(no_after >= no_before, "NO side moved from {no_before} to {no_after}");
+    // At par or better the split hands the NO side at least what it gave up; Vanna's exit rounds by one unit.
+    assert!(no_after + 1 >= no_before, "NO side moved from {no_before} to {no_after}");
 }
 
 #[test]
@@ -122,11 +123,10 @@ fn recipient_must_hold_the_redeemed_sides_mint() {
 fn many_small_redemptions_never_overpay() {
     let mut env = Env::new();
     let p = env.pool;
-    let (alice, bob, donor) = (env.user(), env.user(), env.user());
+    let (alice, bob) = (env.user(), env.user());
     let shares = env.deposit(&p, &alice, true, 10 * ONE);
     env.deposit(&p, &bob, false, 10 * ONE);
-    env.mint_usdc(&donor.pubkey(), ONE / 3);
-    env.transfer_usdc(&donor, &p.pool_usdc, ONE / 3).unwrap();
+    env.earn(1_000 * ONE, 7 * 86_400);
 
     let owed = env.preview_redeem(&p, true, shares);
     let mut paid = 0;
@@ -136,8 +136,9 @@ fn many_small_redemptions_never_overpay() {
     }
     let rest = env.shares_of(&p, &alice.pubkey(), true);
     paid += env.redeem(&p, &alice, true, rest);
-    // Each split may return a little more CASH than asked, which the next chunk shares in; never less than owed.
-    assert!(paid >= owed, "paid {paid} for a claim worth {owed}");
+    // Each split may return a little more CASH than asked, which the next chunk shares in; never less than owed
+    // beyond Vanna's one unit per exit.
+    assert!(paid + 7 >= owed, "paid {paid} for a claim worth {owed}");
 }
 
 #[test]
@@ -160,7 +161,7 @@ fn route_smaller_than_the_shortfall_is_refused() {
 
 #[test]
 fn route_far_larger_than_the_shortfall_is_refused() {
-    // Otherwise a one-share redemption could swap the whole pool back into CASH and cost it a swap to undo.
+    // Otherwise a one-share redemption could pull the whole pool out of Vanna and cost it a swap to put it back.
     let (mut env, p, alice, a, ..) = funded_pool();
     let owner = alice.pubkey();
     let small = a / 2;
@@ -198,9 +199,9 @@ fn a_route_is_ignored_when_dangling_tokens_cover_the_redemption() {
     let (mut env, p, alice, a, ..) = funded_pool();
     let owner = alice.pubkey();
     let route = env.route(&p, false, 5 * ONE, RouteKind::Direct);
-    let usdc = env.balance(&p.pool_usdc);
+    let vanna_shares = env.vanna_shares(&p);
     env.try_redeem_with(&p, &alice, &owner, true, a / 10, &owner, route).unwrap();
-    assert_eq!(env.balance(&p.pool_usdc), usdc);
+    assert_eq!(env.vanna_shares(&p), vanna_shares);
 }
 
 #[test]
@@ -223,18 +224,39 @@ fn a_tiny_redemption_is_not_stuck_on_the_swaps_fee_rounding() {
 
 #[test]
 fn the_last_holder_of_a_side_redeems_everything_the_pool_invested() {
-    // The last redeemer's shortfall is the whole USDC balance, so its route cannot ask for a unit more.
+    // The last redeemer's shortfall is the whole Vanna position, so its route cannot ask for a unit more.
     let mut env = Env::new();
     let p = env.pool;
-    let (alice, bob, donor) = (env.user(), env.user(), env.user());
+    let (alice, bob) = (env.user(), env.user());
     let a = env.deposit(&p, &alice, true, 37 * ONE);
     env.deposit(&p, &bob, false, 37 * ONE);
-    env.mint_usdc(&donor.pubkey(), 1_234_567);
-    env.transfer_usdc(&donor, &p.pool_usdc, 1_234_567).unwrap();
+    env.earn(2_000 * ONE, 9 * 86_400 + 1_234);
     let owed = env.preview_redeem(&p, true, a);
     let paid = env.redeem(&p, &alice, true, a);
     assert!(paid <= owed && paid + SWAP_DUST_UNITS >= owed, "owed {owed}, paid {paid}");
-    assert!(env.invested(&p) <= SWAP_DUST_UNITS);
+    assert!(env.vanna_value(&p) <= 1);
+}
+
+#[test]
+fn exits_are_paid_in_full_after_someone_burns_vanna_shares() {
+    // R2-04: Vanna prices shares on `total_supply_shares`, which an SPL burn leaves alone while the mint supply falls.
+    // The pool sizes and values its Vanna position on the former, so its exits still clear Vanna's `min_assets_out`.
+    let (mut env, p, alice, a, ..) = funded_pool();
+    let attacker = env.user();
+    env.vanna_supply(&attacker, 10 * ONE).unwrap();
+    let share_mint = vanna::share_mint(&outcome_yield_pool::state::USDC_MINT);
+    let account = spl_ata(&attacker.pubkey(), &share_mint);
+    let burned = env.balance(&account);
+    let ix =
+        spl_token_2022_interface::instruction::burn(&SPL_TOKEN, &account, &share_mint, &attacker.pubkey(), &[], burned)
+            .unwrap();
+    env.send_as(&attacker, &[ix]).unwrap();
+    assert_eq!(env.reserve_state().unowned_shares(), 1_000 + burned);
+
+    let owed = env.preview_redeem(&p, true, a);
+    assert!(env.redemption_shortfall(&p, true, a) > ONE, "the exit needs Vanna");
+    let paid = env.redeem(&p, &alice, true, a);
+    assert!(paid <= owed && owed - paid <= SWAP_DUST_UNITS, "paid {paid} of {owed}");
 }
 
 #[test]

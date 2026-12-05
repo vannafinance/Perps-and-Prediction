@@ -1,6 +1,6 @@
-//! A merge that cannot complete is deferred instead of blocking deposits. The deferral is the caller leaving `merge`
-//! out, or its transaction failing whole, since a failed CPI cannot be caught. A merge can fail at the swap (price
-//! below what the caller may accept).
+//! A merge that cannot complete is deferred instead of blocking deposits. The deferral is the caller leaving
+//! `merge_and_deposit` out, or its transaction failing whole, since a failed CPI cannot be caught. A merge can fail at Vanna (supply paused, capped) or at the swap (price below what the caller
+//! may accept).
 
 use crate::base::*;
 use outcome_yield_pool::state::{PoolError, SWAP_DUST_UNITS};
@@ -11,12 +11,60 @@ fn assert_untouched(env: &Env, p: &Pool, yes: u64, no: u64) {
     assert_eq!(env.dangling(p, false), no);
     assert_eq!(env.balance(&p.pool_cash), 0);
     assert_eq!(env.balance(&p.pool_usdc), 0);
+    assert_eq!(env.vanna_shares(p), 0);
+}
+
+#[test]
+fn a_reserve_refusing_supply_fails_the_merge_but_not_the_deposit() {
+    for status in [vanna::REPAY_ONLY, vanna::FROZEN] {
+        let mut env = Env::new();
+        let p = env.pool;
+        env.set_reserve(vanna::UNCAPPED, status);
+        let (alice, bob) = (env.user(), env.user());
+
+        assert!(env.deposit_only(&p, &alice, true, 10 * ONE) > 0);
+        assert!(env.deposit_only(&p, &bob, false, 6 * ONE) > 0);
+        assert_fails(env.merge(&p));
+        // The failed merge rolled back whole, prediCt merge and swap included: both sides still dangle.
+        assert_untouched(&env, &p, 10 * ONE, 6 * ONE);
+    }
+}
+
+#[test]
+fn vanna_paused_for_supply_defers_merges() {
+    for mode in [vanna::WITHDRAW_ONLY, vanna::HALTED] {
+        let mut env = Env::new();
+        let p = env.pool;
+        env.set_vanna_mode(mode);
+        let (alice, bob) = (env.user(), env.user());
+        env.deposit_only(&p, &alice, true, 4 * ONE);
+        env.deposit_only(&p, &bob, false, 4 * ONE);
+        assert_fails(env.merge(&p));
+        assert_untouched(&env, &p, 4 * ONE, 4 * ONE);
+    }
+}
+
+#[test]
+fn a_full_supply_cap_defers_merges() {
+    let mut env = Env::new();
+    let p = env.pool;
+    env.set_reserve(SEED_LENDER_USDC + ONE, vanna::ACTIVE);
+    let (alice, bob) = (env.user(), env.user());
+    env.deposit_only(&p, &alice, true, 5 * ONE);
+    env.deposit_only(&p, &bob, false, 5 * ONE);
+    assert_fails(env.merge(&p));
+    assert_untouched(&env, &p, 5 * ONE, 5 * ONE);
+
+    env.set_reserve(vanna::UNCAPPED, vanna::ACTIVE);
+    env.merge(&p).unwrap();
+    assert_eq!(env.complete_sets(&p), 0);
 }
 
 #[test]
 fn both_sides_dangling_still_redeem() {
     let mut env = Env::new();
     let p = env.pool;
+    env.set_reserve(vanna::UNCAPPED, vanna::FROZEN);
     let (alice, bob) = (env.user(), env.user());
     let a = env.deposit_only(&p, &alice, true, 10 * ONE);
     let b = env.deposit_only(&p, &bob, false, 6 * ONE);
@@ -26,9 +74,27 @@ fn both_sides_dangling_still_redeem() {
 }
 
 #[test]
+fn deferred_merge_goes_through_once_vanna_recovers() {
+    let mut env = Env::new();
+    let p = env.pool;
+    env.set_reserve(vanna::UNCAPPED, vanna::FROZEN);
+    let (alice, bob) = (env.user(), env.user());
+    env.deposit_only(&p, &alice, true, 10 * ONE);
+    env.deposit_only(&p, &bob, false, 6 * ONE);
+    assert_fails(env.merge(&p));
+
+    env.set_reserve(vanna::UNCAPPED, vanna::ACTIVE);
+    env.merge(&p).unwrap();
+    assert!(env.invested(&p) > 0);
+    assert_eq!(env.dangling(&p, true), 4 * ONE);
+    assert_eq!(env.dangling(&p, false), 0);
+}
+
+#[test]
 fn deposits_while_deferred_are_priced_like_any_other() {
     let mut env = Env::new();
     let p = env.pool;
+    env.set_reserve(vanna::UNCAPPED, vanna::FROZEN);
     let (alice, bob) = (env.user(), env.user());
     let a = env.deposit_only(&p, &alice, true, 10 * ONE);
     let b = env.deposit_only(&p, &bob, true, 10 * ONE);
@@ -122,8 +188,8 @@ fn a_merge_takes_at_most_max_sets_and_leaves_the_rest() {
     let out = env.quote(true, part);
     env.merge_part_as(&p, &keeper, part).unwrap();
     assert_eq!((env.dangling(&p, true), env.dangling(&p, false)), (6 * ONE, 2 * ONE));
-    assert_eq!(env.balance(&p.pool_cash), 0);
-    assert_eq!(env.invested(&p), out, "exactly the part merged was swapped");
+    assert_eq!((env.balance(&p.pool_cash), env.balance(&p.pool_usdc)), (0, 0));
+    assert_eq!(env.invested(&p), out, "exactly the part merged was swapped and lent");
     env.merge_part_as(&p, &keeper, u64::MAX).unwrap();
     assert_eq!((env.dangling(&p, true), env.dangling(&p, false)), (4 * ONE, 0));
 }
@@ -166,23 +232,23 @@ fn below_par_merges_stop_at_the_pools_loss_budget_until_it_refills() {
 }
 
 #[test]
-fn a_merge_emits_what_it_merged_swapped_and_lost() {
+fn a_merge_emits_what_it_merged_swapped_supplied_and_lost() {
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob, donor) = (env.user(), env.user(), env.user());
     env.deposit_only(&p, &alice, true, 100 * ONE);
     env.deposit_only(&p, &bob, false, 60 * ONE);
     env.mint_usdc(&donor.pubkey(), 7);
-    env.transfer_usdc(&donor, &p.pool_usdc, 7).unwrap(); // USDC already held stays beside the swap's output
+    env.transfer_usdc(&donor, &p.pool_usdc, 7).unwrap(); // idle USDC goes out with the merge
 
     let keeper = env.keeper.insecure_clone();
     let route = env.merge_route(&p, RouteKind::Direct);
     let ix = env.merge_ix(&p, &keeper.pubkey(), route);
     let meta = env.send_as(&keeper, &[ix]).unwrap();
-    let e: outcome_yield_pool::state::Merge = event(&meta.logs);
+    let e: outcome_yield_pool::state::MergeAndDeposit = event(&meta.logs);
 
     assert_eq!((e.pool, e.caller, e.complete_sets), (p.pool, keeper.pubkey(), 60 * ONE));
-    assert_eq!(env.balance(&p.pool_usdc), e.usdc_received + 7);
+    assert_eq!(e.usdc_supplied, e.usdc_received + 7);
     // The live whirlpool prices CASH a couple of bp under USDC: that is the loss, charged to the pool's budget.
     assert_eq!(e.loss, (e.complete_sets - e.usdc_received).saturating_sub(SWAP_DUST_UNITS));
     assert!(e.loss > 0);

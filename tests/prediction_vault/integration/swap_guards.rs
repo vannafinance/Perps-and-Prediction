@@ -1,11 +1,11 @@
 //! The Jupiter route is caller-supplied and runs with the pool PDA as a signer, so every way a route could reach past
-//! the swap is refused, and the price is checked against par.
+//! the swap is refused, and the price is checked against par. Also the ways Vanna can refuse the pool.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
 use anchor_lang::solana_program::instruction::Instruction;
 use outcome_yield_pool::state::PoolError;
-use outcome_yield_pool::state::{CASH_MINT, JUPITER_PROGRAM_ID, PREDICT_PROGRAM_ID, USDC_MINT};
+use outcome_yield_pool::state::{CASH_MINT, JUPITER_PROGRAM_ID, PREDICT_PROGRAM_ID, USDC_MINT, VANNA_PROGRAM_ID};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
@@ -97,10 +97,10 @@ fn the_pool_must_be_the_routes_authority() {
 
 #[test]
 fn the_route_cannot_name_any_other_pool_token_account() {
-    // The pool signs the CPI, so its YES and NO accounts must be unreachable from the route.
+    // The pool signs the CPI, so its YES, NO and Vanna share accounts must be unreachable from the route.
     let (mut env, p, keeper) = ready_to_merge();
     let last = env.route(&p, true, SETS, RouteKind::Direct).accounts.len() - 1;
-    for protected in [p.pool_yes, p.pool_no] {
+    for protected in [p.pool_yes, p.pool_no, p.pool_vanna_shares] {
         let route = env.route(&p, true, SETS, RouteKind::Direct).set_account(last, protected);
         assert_pool_err(merge_with(&mut env, &p, &keeper, route), PoolError::InvalidSwapAccounts);
     }
@@ -110,7 +110,7 @@ fn the_route_cannot_name_any_other_pool_token_account() {
 fn the_route_cannot_name_programs_that_honour_the_pools_signature() {
     let (mut env, p, keeper) = ready_to_merge();
     let last = env.route(&p, true, SETS, RouteKind::Direct).accounts.len() - 1;
-    for program in [outcome_yield_pool::ID, PREDICT_PROGRAM_ID] {
+    for program in [outcome_yield_pool::ID, VANNA_PROGRAM_ID, PREDICT_PROGRAM_ID] {
         let route = env.route(&p, true, SETS, RouteKind::Direct).set_account(last, program);
         assert_pool_err(merge_with(&mut env, &p, &keeper, route), PoolError::InvalidSwapAccounts);
     }
@@ -202,4 +202,63 @@ fn a_sandwiched_redemption_fails_instead_of_paying_below_par() {
     let owner = alice.pubkey();
     assert_pool_err(env.try_redeem_as(&p, &alice, &owner, true, a, &owner), PoolError::SwapBelowMinimum);
     assert_eq!(env.shares_of(&p, &owner, true), a);
+}
+
+/* VANNA REFUSING THE POOL */
+
+#[test]
+fn a_pool_with_no_vanna_position_never_calls_vanna() {
+    let mut env = Env::new();
+    let p = env.pool;
+    env.set_vanna_mode(vanna::HALTED);
+    env.set_reserve(vanna::UNCAPPED, vanna::FROZEN);
+    let alice = env.user();
+    let shares = env.deposit_only(&p, &alice, true, 5 * ONE);
+    assert_eq!(env.redeem(&p, &alice, true, shares), 5 * ONE);
+}
+
+#[test]
+fn a_frozen_reserve_blocks_divesting_redemptions_but_not_dangling_ones() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let (alice, bob) = (env.user(), env.user());
+    let a = env.deposit(&p, &alice, true, 100 * ONE);
+    env.deposit(&p, &bob, false, 60 * ONE);
+    env.set_reserve(vanna::UNCAPPED, vanna::FROZEN);
+
+    let owner = alice.pubkey();
+    assert_fails(env.try_redeem_as(&p, &alice, &owner, true, a, &owner));
+    // Pricing still works (refreshing a frozen reserve is allowed), and the 40 dangling YES still pay out.
+    let paid = env.redeem(&p, &alice, true, a / 4);
+    assert!(paid > 25 * ONE - ONE && paid <= 25 * ONE);
+}
+
+#[test]
+fn halted_vanna_blocks_divesting_redemptions_until_it_resumes() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let (alice, bob) = (env.user(), env.user());
+    env.deposit(&p, &alice, true, 60 * ONE);
+    let b = env.deposit(&p, &bob, false, 60 * ONE);
+    env.set_vanna_mode(vanna::HALTED);
+    let owner = bob.pubkey();
+    assert_fails(env.try_redeem_as(&p, &bob, &owner, false, b, &owner));
+
+    env.set_vanna_mode(vanna::WITHDRAW_ONLY);
+    assert!(env.redeem(&p, &bob, false, b) > 60 * ONE - 60 * ONE * KEEPER_LOSS_BPS as u64 / 10_000);
+}
+
+#[test]
+fn vanna_exit_rounding_costs_at_most_one_unit_per_hop() {
+    let mut env = Env::new();
+    let p = env.pool;
+    let (alice, bob) = (env.user(), env.user());
+    let a = env.deposit(&p, &alice, true, 10 * ONE);
+    let b = env.deposit(&p, &bob, false, 10 * ONE);
+    env.earn(3_333 * ONE, 13 * 86_400 + 777);
+
+    let owed = env.preview_redeem(&p, true, a) + env.preview_redeem(&p, false, b);
+    let paid = env.redeem(&p, &alice, true, a) + env.redeem(&p, &bob, false, b);
+    // The USDC -> CASH leg pays at or above par, so any shortfall is Vanna's share rounding.
+    assert!(paid + 2 >= owed, "owed {owed}, paid {paid}");
 }

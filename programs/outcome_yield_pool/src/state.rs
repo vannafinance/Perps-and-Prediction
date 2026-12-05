@@ -14,7 +14,11 @@ pub const PREDICT_PROGRAM_ID: Pubkey = pubkey!("prediCtPZCttYMvm2W3PtxmMxLmT1dtN
 #[constant]
 pub const CASH_MINT: Pubkey = pubkey!("CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH");
 
-/// Circle's USDC, a classic SPL mint: what the pool holds merged collateral in.
+/// Vanna's lending program. Its USDC reserve is every pool's yield vault.
+#[constant]
+pub const VANNA_PROGRAM_ID: Pubkey = pubkey!("H37YVBG3eGtz89ofd7iDLc2PJgn12778392XeU2QJcGC");
+
+/// Circle's USDC, a classic SPL mint: the asset of Vanna's USDC reserve.
 #[constant]
 pub const USDC_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 
@@ -53,8 +57,8 @@ pub const MAX_SWAP_LOSS_BPS_CAP: u16 = 100;
 pub const SWAP_DUST_UNITS: u64 = 5;
 
 /// A redemption's route may swap up to this fraction (per million) more than the shortfall, plus `SWAP_SLACK_UNITS`.
-/// Callers size the route before the transaction lands and the price can move, so they need a little headroom; more
-/// would let a caller swap the pool's USDC back into CASH for no reason and cost it a swap to put it back.
+/// Callers size the route before the transaction lands and interest keeps accruing, so they need a little headroom;
+/// more would let a caller pull the pool's funds out of Vanna for no reason and cost it a swap to put them back.
 #[constant]
 pub const SWAP_SLACK_PPM: u64 = 1_000;
 #[constant]
@@ -92,6 +96,8 @@ pub enum PoolError {
     OutcomeMintMismatch,
     #[msg("Account is not the one the pool recorded")]
     AccountMismatch,
+    #[msg("Account is not Vanna's USDC reserve")]
+    InvalidVannaReserve,
     #[msg("Amount must be greater than zero")]
     ZeroAmount,
     #[msg("Deposit is too small to mint a share")]
@@ -152,11 +158,12 @@ pub struct AdminAccepted {
     pub admin: Pubkey,
 }
 
-/// A pool was created for `market` (Solidity: `PoolDeployed`).
+/// A pool was created for `market` over Vanna's USDC reserve (Solidity: `PoolDeployed`).
 #[event]
 pub struct PoolCreated {
     pub pool: Pubkey,
     pub market: Pubkey,
+    pub vanna_reserve: Pubkey,
     pub yes_share_mint: Pubkey,
     pub no_share_mint: Pubkey,
 }
@@ -173,13 +180,15 @@ pub struct Deposit {
 }
 
 #[event]
-pub struct Merge {
+pub struct MergeAndDeposit {
     pub pool: Pubkey,
     pub caller: Pubkey,
     /// Complete sets merged, `min(YES, NO, max_sets)`: the CASH swapped into USDC.
     pub complete_sets: u64,
     /// USDC the swap returned. `usdc_received - complete_sets` is what the merge gained (or lost) against par.
     pub usdc_received: u64,
+    /// USDC supplied to Vanna: the swap's output plus any USDC that was idle in the pool.
+    pub usdc_supplied: u64,
     /// CASH units the swap returned under par beyond the fee rounding every swap is forgiven, charged to the pool's loss
     /// budget. Zero for a merge at par or better.
     pub loss: u64,
@@ -285,15 +294,21 @@ impl LossBudget {
     }
 }
 
-/// One pool per World market (`["pool", market]`), like the Solidity factory's one pool per `conditionId`. It holds
-/// the market's funds in associated token accounts it owns, so markets are isolated physically: a pool can only ever
-/// move tokens out of its own accounts. Every key below is recorded once at creation, as the Solidity pool's
-/// immutables, so each instruction checks its accounts by key instead of deriving them again.
+/// One pool per (World market, Vanna reserve) (`["pool", market, reserve]`), like the Solidity factory's one pool per
+/// (`yieldVault`, `conditionId`). It holds the market's funds in associated token accounts it owns, so markets are
+/// isolated physically: a pool can only ever move tokens out of its own accounts, and its stake in the shared Vanna
+/// reserve is its own share balance. Every key below is recorded once at creation, as the Solidity pool's immutables,
+/// so each instruction checks its accounts by key instead of deriving them again.
 #[account]
 #[derive(InitSpace)]
 pub struct Pool {
     /// The prediCt Market account.
     pub market: Pubkey,
+    /// Vanna's USDC reserve and the accounts `lender_supply` / `lender_redeem` need, read once at creation.
+    pub vanna_reserve: Pubkey,
+    pub vanna_protocol_config: Pubkey,
+    pub vanna_liquidity_vault: Pubkey,
+    pub vanna_share_mint: Pubkey,
     /// Read from the prediCt Market once at creation. Its collateral is always `CASH_MINT`.
     pub yes_mint: Pubkey,
     pub no_mint: Pubkey,
@@ -306,6 +321,7 @@ pub struct Pool {
     pub pool_yes: Pubkey,
     pub pool_no: Pubkey,
     pub pool_usdc: Pubkey,
+    pub pool_vanna_shares: Pubkey,
     pub loss_budget: LossBudget,
     pub bump: u8,
 }
@@ -336,7 +352,7 @@ impl Pool {
     }
 
     /// Signer seeds for the pool PDA. The caller keeps `bump` alive for as long as the seeds are used.
-    pub fn seeds<'a>(&'a self, bump: &'a [u8; 1]) -> [&'a [u8]; 3] {
-        [POOL_SEED, self.market.as_ref(), bump]
+    pub fn seeds<'a>(&'a self, bump: &'a [u8; 1]) -> [&'a [u8]; 4] {
+        [POOL_SEED, self.market.as_ref(), self.vanna_reserve.as_ref(), bump]
     }
 }

@@ -127,7 +127,7 @@ fn the_recipient_redeems_the_full_deposit() {
     assert_eq!(env.outcome_of(&p, &bob.pubkey(), true), amount);
 }
 
-/// Alice holds YES shares of a fully invested position (Carol's NO matched it, the keeper merged and swapped it).
+/// Alice holds YES shares of a fully invested position (Carol's NO matched it, the keeper merged and lent it).
 fn invested_position(amount: u64) -> (Env, Pool, Keypair, Keypair, u64) {
     let mut env = Env::new();
     let p = env.pool;

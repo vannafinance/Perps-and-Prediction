@@ -2,9 +2,9 @@
  * The Prediction Earn Vault (`outcome_yield_pool`) deploy: the counterpart of the Solidity pool's `script/Deploy.s.sol`.
  *
  * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here `run()` makes the chain match
- * `config/prediction-vault.json` in three phases: the vault's config (admin, keeper and swap policy), the World
- * markets it accepts, and one pool per market. Like `npm run deploy`, each step is planned only when the chain differs
- * from the config, so re-running is safe.
+ * `config/prediction-vault.json` in three phases: the vault's config (admin, keeper and swap policy), the
+ * World markets it accepts, and one pool per market over Vanna's USDC reserve, where every pool lends. Like
+ * `npm run deploy`, each step is planned only when the chain differs from the config, so re-running is safe.
  *
  * Every program constant (ids, mints, seeds, bounds) is read from the vault's IDL (`#[constant]` in `state.rs`), so
  * nothing here restates a value the program defines.
@@ -14,7 +14,8 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_2022_
 import { Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { agentAs, loadIdl, REPO_DIR, SCRIPTS_DIR } from "../lib/chain";
+import { agentAs, IDL, loadIdl, REPO_DIR, SCRIPTS_DIR } from "../lib/chain";
+import { reservePda, shareMintPda } from "../lib/pda";
 import { Ctx, Step } from "../deploy/context";
 import { execute, Mode } from "../deploy/run";
 
@@ -35,6 +36,7 @@ const vaultKey = (name: string) => new PublicKey(vaultConstant(name));
 const vaultSeed = (name: string) => Buffer.from(JSON.parse(vaultConstant(name)) as number[]);
 
 export const PREDICT_PROGRAM_ID = vaultKey("PREDICT_PROGRAM_ID");
+export const VANNA_PROGRAM_ID = vaultKey("VANNA_PROGRAM_ID");
 export const CASH_MINT = vaultKey("CASH_MINT");
 export const USDC_MINT = vaultKey("USDC_MINT");
 export const MAX_SWAP_LOSS_BPS_CAP = Number(vaultConstant("MAX_SWAP_LOSS_BPS_CAP"));
@@ -102,13 +104,16 @@ const pda = (program: PublicKey, ...seeds: Buffer[]) => PublicKey.findProgramAdd
 
 export const configPda = (program: PublicKey) => pda(program, vaultSeed("CONFIG_SEED"));
 export const allowedMarketPda = (program: PublicKey, market: PublicKey) => pda(program, vaultSeed("ALLOWED_MARKET_SEED"), market.toBuffer());
-export const poolPda = (program: PublicKey, market: PublicKey) => pda(program, vaultSeed("POOL_SEED"), market.toBuffer());
+export const poolPda = (program: PublicKey, market: PublicKey, reserve: PublicKey) => pda(program, vaultSeed("POOL_SEED"), market.toBuffer(), reserve.toBuffer());
 export const yesSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("YES_SHARES_SEED"), pool.toBuffer());
 export const noSharesPda = (program: PublicKey, pool: PublicKey) => pda(program, vaultSeed("NO_SHARES_SEED"), pool.toBuffer());
 export const programDataPda = (program: PublicKey) => pda(LOADER, program.toBuffer());
 
 /** The key a config entry names: "admin" is the signing admin. */
 export const keyOf = (ctx: VaultCtx, value: string) => (value === "admin" ? ctx.admin : new PublicKey(value));
+
+/** Vanna's USDC reserve: the one lending pool every vault pool supplies to. */
+export const usdcReserve = () => reservePda(USDC_MINT)[0];
 
 export interface MarketView {
   collateralMint: PublicKey;
@@ -165,18 +170,23 @@ export function upgradeableProgramAccounts(program: PublicKey, authority: Public
 
 const fetchVault = (ctx: VaultCtx, name: string, address: PublicKey): Promise<any> => (ctx.vault.account as any)[name].fetchNullable(address);
 
-/** The accounts of a market's pool. */
+/** The accounts of a market's pool over Vanna's USDC reserve. */
 export function poolAccounts(program: PublicKey, market: PublicKey, view: MarketView) {
-  const pool = poolPda(program, market);
+  const reserve = usdcReserve();
+  const pool = poolPda(program, market, reserve);
   const ata = (mint: PublicKey, tokenProgram: PublicKey) => getAssociatedTokenAddressSync(mint, pool, true, tokenProgram);
+  const vannaShareMint = shareMintPda(USDC_MINT)[0];
   return {
+    reserve,
     pool,
+    vannaShareMint,
     yesShareMint: yesSharesPda(program, pool),
     noShareMint: noSharesPda(program, pool),
     poolCash: ata(CASH_MINT, TOKEN_2022_PROGRAM_ID),
     poolYes: ata(view.yesMint, TOKEN_2022_PROGRAM_ID),
     poolNo: ata(view.noMint, TOKEN_2022_PROGRAM_ID),
     poolUsdc: ata(USDC_MINT, TOKEN_PROGRAM_ID),
+    poolVannaShares: ata(vannaShareMint, TOKEN_PROGRAM_ID),
   };
 }
 
@@ -229,13 +239,21 @@ async function marketSteps(ctx: VaultCtx): Promise<Step[]> {
   return steps;
 }
 
-/** `create_pool` for every market in the config that has no pool yet. */
+/** `create_pool` over Vanna's USDC reserve for every market in the config that has no pool yet. */
 async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
   const program = vaultId(ctx);
+  // The vault calls Vanna at the id it was built with; a core deployed elsewhere would leave every pool unusable.
+  const core = new PublicKey((IDL as any).address);
+  if (!core.equals(VANNA_PROGRAM_ID)) {
+    throw new Error(`the vault is built for Vanna at ${VANNA_PROGRAM_ID.toBase58()}, but the core program is ${core.toBase58()}`);
+  }
+  if (!(await ctx.conn.getAccountInfo(usdcReserve()))) {
+    throw new Error("Vanna's USDC pool is not open on this network: run `npm run deploy -- apply` first, then this");
+  }
   const steps: Step[] = [];
   for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
     const market = new PublicKey(spec.market);
-    if (await ctx.conn.getAccountInfo(poolPda(program, market))) continue;
+    if (await ctx.conn.getAccountInfo(poolPda(program, market, usdcReserve()))) continue;
     const view = await readMarket(ctx.conn, name, market);
     const a = poolAccounts(program, market, view);
     const ix = await ctx.vault.methods
@@ -244,7 +262,9 @@ async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
         payer: ctx.admin,
         allowedMarket: allowedMarketPda(program, market),
         market,
+        vannaReserve: a.reserve,
         usdcMint: USDC_MINT,
+        vannaShareMint: a.vannaShareMint,
         collateralMint: CASH_MINT,
         yesMint: view.yesMint,
         noMint: view.noMint,
@@ -255,13 +275,14 @@ async function poolSteps(ctx: VaultCtx): Promise<Step[]> {
         poolYes: a.poolYes,
         poolNo: a.poolNo,
         poolUsdc: a.poolUsdc,
+        poolVannaShares: a.poolVannaShares,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
         splTokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .instruction();
-    steps.push({ what: `create the ${name} pool ${a.pool.toBase58()}${view.determined ? " (the market is already determined)" : ""}`, ixs: [ix] });
+    steps.push({ what: `create the ${name} pool ${a.pool.toBase58()}, lending in Vanna's USDC reserve${view.determined ? " (the market is already determined)" : ""}`, ixs: [ix] });
   }
   return steps;
 }
@@ -319,7 +340,7 @@ async function chainTime(conn: Connection): Promise<bigint> {
   return clock ? clock.data.readBigInt64LE(32) : BigInt(Math.floor(Date.now() / 1000));
 }
 
-/** What is live: the program, its config, and each market's pool with what it holds and has lost. */
+/** What is live: the program, its config, and each market's pool with what it holds, has lent and has lost. */
 export async function vaultStatus(ctx: VaultCtx): Promise<void> {
   const program = vaultId(ctx);
   const { deployed, authority } = await programState(ctx.conn, program);
@@ -335,23 +356,25 @@ export async function vaultStatus(ctx: VaultCtx): Promise<void> {
   for (const [name, spec] of Object.entries(ctx.cfg.markets)) {
     const market = new PublicKey(spec.market);
     const allowed = !!(await ctx.conn.getAccountInfo(allowedMarketPda(program, market)));
-    const pool = await fetchVault(ctx, "pool", poolPda(program, market));
+    const pool = await fetchVault(ctx, "pool", poolPda(program, market, usdcReserve()));
     if (!pool) {
       console.log(`${name.padEnd(16)} ${allowed ? "allowed" : "not allowed"}, no pool`);
       continue;
     }
-    const [usdc, yes, no, outcome, yesShares, noShares] = await Promise.all([
+    const [usdc, shares, yes, no, outcome, vannaShare, yesShares, noShares] = await Promise.all([
       rawBalance(ctx.conn, pool.poolUsdc),
+      rawBalance(ctx.conn, pool.poolVannaShares),
       rawBalance(ctx.conn, pool.poolYes),
       rawBalance(ctx.conn, pool.poolNo),
       mintOf(ctx.conn, pool.yesMint),
+      mintOf(ctx.conn, pool.vannaShareMint),
       mintOf(ctx.conn, pool.yesShareMint),
       mintOf(ctx.conn, pool.noShareMint),
     ]);
     const budgetBps = Number(lossBudgetUsedAt(pool.lossBudget, now)) / 1e5;
     console.log(
-      `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market).toBase58()}: ` +
-        `USDC ${units(usdc, 6)}, ` +
+      `${name.padEnd(16)} ${allowed ? "allowed" : "disallowed"}, pool ${poolPda(program, market, usdcReserve()).toBase58()}: ` +
+        `idle USDC ${units(usdc, 6)}, Vanna USDC shares ${units(shares, vannaShare?.decimals)}, ` +
         `YES ${units(yes, outcome?.decimals)}, NO ${units(no, outcome?.decimals)}, ` +
         `YES shares ${units(yesShares?.supply, yesShares?.decimals)}, NO shares ${units(noShares?.supply, noShares?.decimals)}, ` +
         `merge loss budget ${budgetBps.toFixed(3)} of ${Number(MERGE_LOSS_BUDGET_PPB) / 1e5} bp in use, ${units(BigInt(pool.lossBudget.totalLoss.toString()), 6)} CASH lost in all`,

@@ -4,7 +4,7 @@ use crate::base::*;
 use anchor_lang::prelude::Pubkey;
 use outcome_yield_pool::state::Config;
 use outcome_yield_pool::state::PoolError;
-use outcome_yield_pool::state::{CASH_MINT, MAX_SWAP_LOSS_BPS_CAP, SWAP_DUST_UNITS, USDC_MINT};
+use outcome_yield_pool::state::{CASH_MINT, MAX_SWAP_LOSS_BPS_CAP, SWAP_DUST_UNITS, USDC_MINT, VANNA_PROGRAM_ID};
 use solana_signer::Signer;
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
 
@@ -14,26 +14,35 @@ fn config(env: &Env) -> Config {
 }
 
 #[test]
-fn create_pool_records_the_market_identity() {
+fn create_pool_records_market_and_vanna_identity() {
     let env = Env::new();
     let p = env.pool;
     let s = env.pool_state(&p);
 
     assert_eq!(s.market, p.market.market);
+    assert_eq!(s.vanna_reserve, vanna::reserve(&USDC_MINT));
+    assert_eq!(s.vanna_protocol_config, vanna::protocol_config());
+    assert_eq!(s.vanna_liquidity_vault, vanna::liquidity_vault(&USDC_MINT));
+    assert_eq!(s.vanna_share_mint, vanna::share_mint(&USDC_MINT));
     assert_eq!(s.yes_mint, p.market.yes_mint);
     assert_eq!(s.no_mint, p.market.no_mint);
     assert_eq!(s.market_cash_vault, p.market.cash_vault);
     assert_eq!(s.pool_cash, p.pool_cash);
     assert_eq!(s.pool_usdc, p.pool_usdc);
+    assert_eq!(s.pool_vanna_shares, p.pool_vanna_shares);
 }
 
 #[test]
 fn pool_token_accounts_are_owned_by_the_pool_under_the_right_programs() {
     let env = Env::new();
     let p = env.pool;
-    for (account, program) in
-        [(p.pool_cash, TOKEN_2022), (p.pool_yes, TOKEN_2022), (p.pool_no, TOKEN_2022), (p.pool_usdc, SPL_TOKEN)]
-    {
+    for (account, program) in [
+        (p.pool_cash, TOKEN_2022),
+        (p.pool_yes, TOKEN_2022),
+        (p.pool_no, TOKEN_2022),
+        (p.pool_usdc, SPL_TOKEN),
+        (p.pool_vanna_shares, SPL_TOKEN),
+    ] {
         let a = env.svm.get_account(&account).unwrap();
         assert_eq!(a.owner, program, "{account}");
         assert_eq!(env.token_account_info(&account).1, p.pool, "{account} is not the pool's");
@@ -49,7 +58,7 @@ fn share_mints_carry_three_more_decimals_than_cash() {
 }
 
 #[test]
-fn pool_address_is_a_pure_function_of_the_market() {
+fn pool_address_is_a_pure_function_of_market_and_reserve() {
     let env = Env::new();
     assert_eq!(env.pool.pool, Env::pool_pda(&env.pool.market.market));
 }
@@ -72,8 +81,13 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     // and send lamports to any address.
     let griefer = env.user();
     let (_, pool) = env.create_pool_ix(&griefer.pubkey(), &market);
-    let accounts =
-        [(CASH_MINT, TOKEN_2022), (market.yes_mint, TOKEN_2022), (market.no_mint, TOKEN_2022), (USDC_MINT, SPL_TOKEN)];
+    let accounts = [
+        (CASH_MINT, TOKEN_2022),
+        (market.yes_mint, TOKEN_2022),
+        (market.no_mint, TOKEN_2022),
+        (USDC_MINT, SPL_TOKEN),
+        (vanna::share_mint(&USDC_MINT), SPL_TOKEN),
+    ];
     let ixs: Vec<_> = accounts
         .iter()
         .map(|(mint, program)| create_associated_token_account_idempotent(&griefer.pubkey(), &pool.pool, mint, program))
@@ -88,7 +102,7 @@ fn nobody_can_block_a_pool_by_creating_its_accounts_first() {
     let (alice, bob) = (env.user(), env.user());
     let shares = env.deposit(&created, &alice, true, 10 * ONE);
     env.deposit(&created, &bob, false, 10 * ONE);
-    assert!(env.invested(&created) > 0, "merged and swapped into USDC");
+    assert!(env.vanna_shares(&created) > 0, "merged into Vanna");
     // Back in full, less at most the keeper's swap allowance on the merge.
     let floor = 10 * ONE * (10_000 - KEEPER_LOSS_BPS as u64) / 10_000 - SWAP_DUST_UNITS;
     assert!(env.redeem(&created, &alice, true, shares) >= floor);
@@ -116,7 +130,7 @@ fn only_admin_can_allow_a_market() {
 fn allow_market_rejects_an_account_predict_does_not_own() {
     let mut env = Env::new();
     let admin = env.admin.insecure_clone();
-    assert_pool_err(env.allow_market_as(&admin, &USDC_MINT), PoolError::NotPredictMarket);
+    assert_pool_err(env.allow_market_as(&admin, &vanna::reserve(&USDC_MINT)), PoolError::NotPredictMarket);
 }
 
 #[test]
@@ -232,6 +246,56 @@ fn only_admin_sets_the_swap_policy_and_within_the_cap() {
     env.set_swap_policy_as(&admin, &s, 5).unwrap();
     let c = config(&env);
     assert_eq!((c.keeper, c.max_swap_loss_bps), (s, 5));
+}
+
+#[test]
+fn a_reserve_other_than_vannas_usdc_reserve_is_rejected() {
+    let mut env = Env::new();
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+    let payer = env.user();
+
+    // Vanna-owned, right layout, wrong account: the reserve of another mint.
+    let admin = env.vanna_admin.insecure_clone();
+    let collateral = env.collateral_mint;
+    env.send_as(&admin, &[vanna::initialize_reserve(&admin.pubkey(), &collateral)]).unwrap();
+    let (ix, _) = env.create_pool_ix_over(&payer.pubkey(), &market, &vanna::reserve(&collateral));
+    assert_pool_err(env.send_as(&payer, &[ix]), PoolError::InvalidVannaReserve);
+
+    // Vanna-owned but not a reserve at all.
+    let (ix, _) = env.create_pool_ix_over(&payer.pubkey(), &market, &vanna::protocol_config());
+    assert_pool_err(env.send_as(&payer, &[ix]), PoolError::InvalidVannaReserve);
+
+    // Anything else.
+    let (ix, _) = env.create_pool_ix_over(&payer.pubkey(), &market, &market.market);
+    assert_pool_err(env.send_as(&payer, &[ix]), PoolError::InvalidVannaReserve);
+}
+
+#[test]
+fn a_vanna_share_mint_other_than_the_reserves_is_rejected() {
+    let mut env = Env::new();
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+    let payer = env.user();
+    let (ix, pool) = env.create_pool_ix(&payer.pubkey(), &market);
+    let collateral = env.collateral_mint;
+    let ix = swap_account(ix, &vanna::share_mint(&USDC_MINT), &collateral);
+    let ix = swap_account(ix, &pool.pool_vanna_shares, &spl_ata(&pool.pool, &collateral));
+    assert_pool_err(env.send_as(&payer, &[ix]), PoolError::InvalidVannaReserve);
+}
+
+#[test]
+fn a_program_other_than_vannas_cannot_pose_as_the_reserve() {
+    let mut env = Env::new();
+    let market = env.create_market();
+    env.allow_market(&market).unwrap();
+    // A byte-identical copy of the reserve, owned by some other program, at the reserve's own address.
+    let reserve = vanna::reserve(&USDC_MINT);
+    let mut forged = env.svm.get_account(&reserve).unwrap();
+    forged.owner = outcome_yield_pool::ID;
+    env.svm.set_account(reserve, forged).unwrap();
+    assert_pool_err(env.create_pool(&market), PoolError::InvalidVannaReserve);
+    assert_ne!(VANNA_PROGRAM_ID, outcome_yield_pool::ID);
 }
 
 #[test]

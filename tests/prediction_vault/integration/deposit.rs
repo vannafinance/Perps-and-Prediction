@@ -34,22 +34,28 @@ fn deposit_does_not_merge_on_its_own() {
     assert_eq!(env.dangling(&p, true), 10 * ONE);
     assert_eq!(env.dangling(&p, false), 10 * ONE);
     assert_eq!(env.invested(&p), 0);
+    assert_eq!(env.vanna_shares(&p), 0);
 }
 
 #[test]
-fn merge_swaps_exactly_the_matched_sets_and_leaves_the_surplus() {
+fn merge_lends_exactly_the_swapped_usdc_and_leaves_the_surplus() {
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob) = (env.user(), env.user());
     env.deposit_only(&p, &alice, true, 100 * ONE);
     env.deposit_only(&p, &bob, false, 60 * ONE);
     let expected = merge_output(&mut env, 60 * ONE);
+    let reserve_before = env.reserve_state();
     env.merge(&p).unwrap();
 
     assert_eq!(env.dangling(&p, true), 40 * ONE);
     assert_eq!(env.dangling(&p, false), 0);
     assert_eq!(env.balance(&p.pool_cash), 0, "all merged CASH is swapped");
-    assert_eq!(env.balance(&p.pool_usdc), expected, "the pool holds the swapped USDC");
+    assert_eq!(env.balance(&p.pool_usdc), 0, "all swapped USDC is lent");
+    let reserve = env.reserve_state();
+    assert_eq!(reserve.accounted_liquidity - reserve_before.accounted_liquidity, expected);
+    // Vanna mints shares 1:1 while no interest has accrued.
+    assert_eq!(env.vanna_shares(&p), expected);
     assert_eq!(env.invested(&p), expected);
     // Merging moves value between buckets; the swap is the only cost, and it stays within the keeper's allowance.
     let cost = 60 * ONE - expected;
@@ -94,16 +100,15 @@ fn merge_with_nothing_to_match_is_a_no_op() {
 fn deposit_is_priced_against_assets_before_it_arrived() {
     let mut env = Env::new();
     let p = env.pool;
-    let (alice, bob, carol, donor) = (env.user(), env.user(), env.user(), env.user());
+    let (alice, bob, carol) = (env.user(), env.user(), env.user());
     env.deposit(&p, &alice, true, 100 * ONE);
     env.deposit(&p, &bob, false, 100 * ONE);
-    env.mint_usdc(&donor.pubkey(), 5 * ONE);
-    env.transfer_usdc(&donor, &p.pool_usdc, 5 * ONE).unwrap();
+    env.earn(5_000 * ONE, 30 * 86_400);
 
     let expected = env.preview_deposit(&p, true, 50 * ONE);
     let shares = env.deposit_only(&p, &carol, true, 50 * ONE);
     assert_eq!(shares, expected);
-    assert!(shares < 50 * ONE * V_SHARES, "a later depositor pays for what the pool gained before");
+    assert!(shares < 50 * ONE * V_SHARES, "a later depositor pays for accrued interest");
 }
 
 #[test]
@@ -177,8 +182,8 @@ fn shares_for_one_side_cannot_be_minted_into_the_other() {
 }
 
 #[test]
-fn deposit_cannot_be_priced_against_another_pools_usdc() {
-    // Pricing reads the pool's USDC account; pointing it at a richer account would mint cheap shares.
+fn deposit_cannot_be_priced_against_another_reserve_position() {
+    // Pricing reads the pool's USDC and Vanna share accounts; pointing it at a richer account would mint cheap shares.
     let mut env = Env::new();
     let p = env.pool;
     let rich = env.create_market_and_pool();
@@ -188,11 +193,10 @@ fn deposit_cannot_be_priced_against_another_pools_usdc() {
 
     env.mint_outcome_tokens(&carol, &p.market, ONE);
     env.ensure_ata(&carol.pubkey(), &p.yes_share_mint);
-    let ix = env.deposit_ix(&p, &carol.pubkey(), true, ONE, &carol.pubkey());
-    assert_pool_err(
-        env.send_as(&carol, &[swap_account(ix, &p.pool_usdc, &rich.pool_usdc)]),
-        PoolError::AccountMismatch,
-    );
+    for (from, to) in [(p.pool_vanna_shares, rich.pool_vanna_shares), (p.pool_usdc, rich.pool_usdc)] {
+        let ix = env.deposit_ix(&p, &carol.pubkey(), true, ONE, &carol.pubkey());
+        assert_pool_err(env.send_as(&carol, &[swap_account(ix, &from, &to)]), PoolError::AccountMismatch);
+    }
 }
 
 #[test]
@@ -210,7 +214,7 @@ fn donated_tokens_accrue_to_existing_holders() {
 }
 
 #[test]
-fn donated_usdc_accrues_to_both_sides_and_stays_through_the_next_merge() {
+fn donated_usdc_accrues_to_both_sides_and_is_lent_on_the_next_merge() {
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob, donor) = (env.user(), env.user(), env.user());
@@ -223,15 +227,14 @@ fn donated_usdc_accrues_to_both_sides_and_stays_through_the_next_merge() {
     assert_eq!(env.total_assets(&p, true), yes + 2 * ONE);
     assert_eq!(env.total_assets(&p, false), no + 2 * ONE);
 
-    // The next merge adds the swap's output beside it.
+    // The next merge supplies it to Vanna along with the swap's output.
     let carol = env.user();
     env.deposit_only(&p, &carol, true, ONE);
     let dave = env.user();
     env.deposit_only(&p, &dave, false, ONE);
-    let usdc_before = env.balance(&p.pool_usdc);
-    let expected = merge_output(&mut env, ONE);
     env.merge(&p).unwrap();
-    assert_eq!(env.balance(&p.pool_usdc), usdc_before + expected);
+    assert_eq!(env.balance(&p.pool_usdc), 0);
+    assert_eq!(env.reserve_state().vault_balance, env.reserve_state().accounted_liquidity);
     assert_eq!(USDC_MINT, env.token_account_info(&p.pool_usdc).0);
 }
 
