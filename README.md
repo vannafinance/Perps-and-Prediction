@@ -179,11 +179,28 @@ More USDC supplied means more to borrow. More borrowing means more interest, whi
 
 | Path | What it is |
 |---|---|
-| `programs/` | The Vanna core: `vanna_credit_layer`, `vanna_oracle`, `vanna_validator` (integrations today: Jupiter, Kamino, Perena) |
-| `tests/` | Integration tests in LiteSVM: the built programs next to mainnet snapshots in `tests/fixtures/` |
-| `scripts/` | TypeScript CLI: config-driven deploy (`config/*.json`), per-instruction commands, fork tools |
+| `programs/` | The Vanna core: `vanna_credit_layer`, `vanna_oracle`, `vanna_validator` (integrations today: Jupiter, Kamino, Perena); `outcome_yield_pool`, the Prediction Earn Vault |
+| `tests/` | Integration tests in LiteSVM: the built programs next to mainnet snapshots in `tests/fixtures/` (`prediction_vault`: the vault against Vanna, World's prediCt and Jupiter) |
+| `scripts/` | TypeScript CLI: config-driven deploy (`config/*.json`), per-instruction commands, fork tools; `prediction-vault` deploys the vault |
 
-Phoenix perps, the Prediction Earn Vault and the basis vaults are added on top of this core.
+Phoenix perps and the basis vaults are added on top of this core next.
+
+The Prediction Earn Vault is a port of a Solidity pool built for Polymarket (`solidity_yield_vault/`, reference only).
+It keeps that pool's share math and rounding exactly, and its layout:
+
+| Solidity | `programs/outcome_yield_pool/src` |
+|---|---|
+| `OutcomeYieldPool.sol` | `pool.rs`: deposit, merge, redeem, settle, redeem after settlement |
+| `OutcomeYieldPoolFactory.sol` | `factory.rs`: config, market allowlist, `create_pool` |
+| `interface/`, events and errors | `lib.rs` (instructions), `state.rs` (accounts, constants, events, errors) |
+| `libraries/SharesMathLib.sol` | `libraries/shares_math.rs` |
+| `IConditionalTokens`, `IERC4626` | `interface/predict.rs` (World's prediCt), `interface/vanna.rs` (Vanna's USDC reserve), plus `interface/jupiter.rs` for CASH ↔ USDC |
+| `test/{unit,integration,invariant}`, `Base.t.sol` | `tests/prediction_vault/{unit,integration,invariant}`, `base.rs` |
+| `script/Deploy.s.sol` | `scripts/src/prediction/deploy.ts` |
+
+One value differs: `VIRTUAL_SHARES` is 1e3, not 1e6, because SPL supply is a u64. At 1e6 a side would stop taking
+deposits at about 18 million CASH. `npm run flatten` writes the whole program as one file, `flattened/outcome_yield_pool.rs`,
+for review.
 
 ## Build and test
 
@@ -191,17 +208,31 @@ Needs Rust 1.89.0 (from `rust-toolchain.toml`), Solana CLI 2.3 with platform-too
 
 ```bash
 # Programs -> target/deploy/*.so
-for p in vanna_credit_layer vanna_oracle vanna_validator; do
+for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool; do
   cargo build-sbf --tools-version v1.52 --manifest-path programs/$p/Cargo.toml
 done
 
 # IDLs -> target/idl/*.json (the scripts read them)
-for p in vanna_credit_layer vanna_oracle vanna_validator; do
+for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool; do
   anchor idl build -p $p -o target/idl/$p.json -t target/types/$p.ts
 done
 
 cargo test --manifest-path tests/Cargo.toml                   # Rust suites (build the programs first)
+cargo test --manifest-path tests/Cargo.toml --release --test prediction_vault   # the vault's suite alone
 cd scripts && npm ci && npm run typecheck && npm test         # deploy end to end in LiteSVM
+```
+
+Deploy the Prediction Earn Vault after Vanna and its USDC pool. `apply` deploys the program when it is missing,
+initializes its config (signed by the upgrade authority), allows the markets in `scripts/config/prediction-vault.json`
+and creates one pool per market over Vanna's USDC reserve:
+
+```bash
+cd scripts
+npm run deploy -- apply --network fork                # Vanna first
+npm run prediction-vault -- plan --network fork        # what it would send
+npm run prediction-vault -- apply --network fork
+npm run prediction-vault -- status --network fork
+# mainnet: add --yes; the first deploy needs the keypair of 4kFzca1u9TUAVK7BjJZ5vVtfJ2QRATs38vN8Bq6qZwG3 (--program-keypair)
 ```
 
 Live checks against mainnet (read-only; set `RPC_URL` for your own RPC):

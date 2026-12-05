@@ -13,6 +13,7 @@
     "prediction-vault": "tsx src/prediction/index.ts",
     "check-config": "tsx src/tools/check-config.ts",
     "pyth-pusher": "tsx src/tools/pyth-pusher.ts",
+    "flatten": "tsx src/tools/flatten.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/deploy.test.ts test/prediction-vault.test.ts"
   },
