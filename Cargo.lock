@@ -2162,6 +2162,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
+name = "outcome_yield_pool"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5466,10 +5474,12 @@ dependencies = [
  "bytemuck",
  "flate2",
  "litesvm",
+ "outcome_yield_pool",
  "pyth-solana-receiver-sdk",
  "serde_json",
  "sha2 0.10.9",
  "solana-account 3.4.0",
+ "solana-instruction-error",
  "solana-keypair",
  "solana-last-restart-slot 3.2.0",
  "solana-message 3.1.0",
@@ -5477,6 +5487,9 @@ dependencies = [
  "solana-signer",
  "solana-system-interface 3.3.0",
  "solana-transaction",
+ "solana-transaction-error 3.4.0",
+ "spl-associated-token-account-interface",
+ "spl-token-2022-interface",
  "spl-token-interface",
  "vanna_credit_layer",
  "vanna_oracle",

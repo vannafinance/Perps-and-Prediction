@@ -1,0 +1,27 @@
+//! The Prediction Earn Vault (`outcome_yield_pool`) against World's prediCt, laid out like the
+//! Solidity pool's Foundry suite (`solidity_yield_vault/test`):
+//!
+//! - `base`: the shared fixture (Solidity: `Base.t.sol`);
+//! - `unit`: pure math, no chain (Solidity: `test/unit`), including a property check of the share math against the
+//!   Solidity formulas;
+//! - `integration`: one file per behaviour, each a scenario on the real programs (Solidity: `test/integration`).
+//!
+//! Everything runs as real bytecode in LiteSVM: the vault from `target/deploy` (build it first), next to a mainnet
+//! snapshot of World's prediCt with three live markets (`tests/fixtures/prediction/world`).
+//!
+//! cargo test --manifest-path tests/Cargo.toml --test prediction_vault
+
+mod base;
+
+mod unit {
+    mod shares_math;
+}
+
+mod integration {
+    mod authorization;
+    mod create_pool;
+    mod deposit;
+    mod redeem;
+    mod transfer;
+    mod world_live;
+}
