@@ -8,7 +8,7 @@ use crate::events::*;
 use crate::interface::{find_account, AgentAccounts, PriceChecks};
 use crate::math::debt_shares_to_assets_up;
 use crate::positions::{
-    collect_holdings, counted_amount, split_positions, token_amount, vault_amounts, PositionList, Tokens,
+    collect_holdings, counted_amount, split_positions, split_venue, token_amount, vault_amounts, PositionList, Tokens,
     COLLATERAL_GROUP_LEN, DEBT_GROUP_LEN,
 };
 use crate::state::asset_config::AssetConfig;
@@ -17,7 +17,7 @@ use crate::state::margin_account::MarginAccount;
 use crate::state::protocol_config::{assert_protocol_action_allowed, ProtocolAction, ProtocolConfig};
 use crate::state::reserve::Reserve;
 use crate::token::{gross_up_for_transfer_fee, transfer_accounts, TransferToken};
-use crate::valuation::{agents_of, value_holdings};
+use crate::valuation::{agents_with, value_margin, VenueHolding};
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 
@@ -39,9 +39,11 @@ pub struct PublicLiquidate<'info> {
 /// Liquidates a margin at or under the liquidation line. Remaining accounts, in order:
 /// 1. the margin's positions (`Tokens::Held`): each held token's asset config and vault, then each debt's asset
 ///    config, reserve and debt position;
-/// 2. `settlement_len` accounts looked up by address, in any order: for every seized token and every debt its mint,
+/// 2. while the margin has an account at the perps venue, the venue account: the venue's equity counts as collateral,
+///    and every futures position there must already be closed (`public_liquidate_venue`, earlier in the transaction);
+/// 3. `settlement_len` accounts looked up by address, in any order: for every seized token and every debt its mint,
 ///    token program and the liquidator's associated token account, and for every debt its reserve's liquidity vault;
-/// 3. the oracle and the accounts it reads.
+/// 4. the oracle and the accounts it reads.
 pub fn public_liquidate<'info>(ctx: Context<'info, PublicLiquidate<'info>>, settlement_len: u8) -> Result<()> {
     let protocol = &ctx.accounts.protocol_config;
     let margin = &ctx.accounts.margin_account;
@@ -52,12 +54,18 @@ pub fn public_liquidate<'info>(ctx: Context<'info, PublicLiquidate<'info>>, sett
     // Value every held token and every debt, and check the margin is at or under the line.
     let list = PositionList::all(Tokens::Held);
     let (groups, rest) = split_positions(ctx.remaining_accounts, margin, protocol, list)?;
+    let (venue, rest) = split_venue(rest, margin.venue_active, ctx.program_id)?;
+    let venue = venue.map(|venue| VenueHolding::of(&venue, margin.key()));
     require!(usize::from(settlement_len) <= rest.len(), VannaError::IncompletePositionAccounts);
     let (settlement, agent_accounts) = rest.split_at(usize::from(settlement_len));
     let holdings = collect_holdings(margin, protocol, groups, ctx.program_id, &clock, list)?;
-    let valuation = value_holdings(&holdings, &AgentAccounts::parse(agent_accounts, &agents_of(&holdings))?)?;
+    let agents = AgentAccounts::parse(agent_accounts, &agents_with(&holdings, venue.as_ref(), &[]))?;
+    let valuation = value_margin(&holdings, venue.as_ref(), &agents)?;
     let health = valuation.liquidation_health()?;
     require!(health.is_liquidatable(protocol.health_line_wad()), VannaError::PositionHealthy);
+    // Futures positions are closed before the debts are repaid, all at once: a close-out never leaves the margin's
+    // positions running without the collateral that backed them.
+    require!(valuation.venue.is_none_or(|venue| venue.positions == 0), VannaError::VenuePositionsOpen);
     // Every seized token needs a price: one the oracle cannot answer counts $0 and would make the margin look poorer
     // than it is. (A stale price, or one too uncertain to trust, is tolerated while it is a small part of the margin:
     // `liquidation_health`.)

@@ -3,7 +3,7 @@ use crate::errors::VannaError;
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
-    program::{get_return_data, invoke},
+    program::{get_return_data, invoke, invoke_signed},
 };
 
 pub const VANNA_PROGRAM_ID: Pubkey = crate::ID;
@@ -11,6 +11,8 @@ const PROTOCOL_CONFIG_DISCRIMINATOR: [u8; 8] = [207, 91, 250, 28, 152, 179, 215,
 
 pub const GET_PRICE: [u8; 8] = [238, 38, 193, 106, 228, 32, 210, 33];
 pub const REVIEW_CALL: [u8; 8] = [183, 124, 54, 159, 103, 200, 237, 25];
+pub const GET_VENUE_PRICE: [u8; 8] = [32, 226, 188, 149, 129, 43, 194, 198];
+pub const REVIEW_LIQUIDATION_CALL: [u8; 8] = [67, 159, 194, 89, 225, 97, 148, 187];
 
 /// One token amount to value: what the margin holds of `asset`, or owes of it when `liability`.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +68,30 @@ impl PriceChecks {
     pub fn missing(self, required: Self) -> Self {
         Self(required.0 & !self.0)
     }
+}
+
+/// A margin's account at the perps venue `program`, to value: the oracle reads the account the venue keeps for
+/// `margin` (Phoenix's trader PDA of the margin).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VenueQuery {
+    pub program: Pubkey,
+    pub margin: Pubkey,
+}
+
+/// The oracle's answer for a venue account: its equity (`value`, collateral plus every position marked at its index
+/// price, net of funding and the fee to close it) and the cautious `borrow_value` (losses in full, gains not counted,
+/// less the initial margin each position needs), both in USD at 9 decimals and at least 0; the `PriceChecks` every
+/// price passed; how many futures positions are open; their notional at the index; the initial margin they need at
+/// each market's leverage cap; and whether anything is left there.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VenuePrice {
+    pub value: u128,
+    pub borrow_value: u128,
+    pub checks: u8,
+    pub positions: u8,
+    pub notional: u128,
+    pub initial_margin: u128,
+    pub open: bool,
 }
 
 /// What the validator reviews: one call an owner asks its margin to make through `margin_execute`, with the keys of
@@ -189,10 +215,137 @@ pub fn review<'info>(validator: &AccountInfo<'info>, context: &CallContext) -> R
     read_answer(validator.key)
 }
 
+/// The oracle's value for a margin's account at the venue. The answer must be cautious: `borrow_value` at most `value`.
+#[inline(never)]
+pub fn get_venue_price<'info>(
+    oracle: &AccountInfo<'info>,
+    accounts: &[AccountInfo<'info>],
+    query: &VenueQuery,
+) -> Result<VenuePrice> {
+    let mut data = GET_VENUE_PRICE.to_vec();
+    query.serialize(&mut data)?;
+    invoke_readonly(oracle, accounts, data)?;
+    let answer: VenuePrice = read_answer(oracle.key)?;
+    require!(answer.borrow_value <= answer.value, VannaError::InvalidAgentAnswer);
+    Ok(answer)
+}
+
+/// The validator's permit for a call to the venue. Unlike `review`, the validator is passed the call's accounts, in
+/// order (it checks they are the keys in `context`): it reads Phoenix's exchange and asset map to see which market an
+/// order trades.
+#[inline(never)]
+pub fn review_venue<'info>(
+    validator: &AccountInfo<'info>,
+    accounts: &[AccountInfo<'info>],
+    context: &CallContext,
+) -> Result<CallPermit> {
+    let mut data = REVIEW_CALL.to_vec();
+    context.serialize(&mut data)?;
+    invoke_readonly(validator, accounts, data)?;
+    read_answer(validator.key)
+}
+
+/// Account lists, instruction data and call keys for a run of calls to other programs, reused from one call to the
+/// next. The program's allocator never frees, so a loop that built them afresh for every call would run out of heap
+/// after a few calls; a venue liquidation makes up to `MAX_VENUE_LIQUIDATION_CALLS` calls, each reviewed first.
+pub struct CpiBuffers<'info> {
+    metas: Vec<AccountMeta>,
+    infos: Vec<AccountInfo<'info>>,
+    data: Vec<u8>,
+}
+
+impl<'info> CpiBuffers<'info> {
+    pub fn with_capacity(accounts: usize, data: usize) -> Self {
+        Self {
+            metas: Vec::with_capacity(accounts),
+            infos: Vec::with_capacity(accounts.saturating_add(1)),
+            data: Vec::with_capacity(data),
+        }
+    }
+
+    /// The validator's permit for a call a liquidation makes at the venue, passed the call's accounts in order (the
+    /// validator checks they are the keys the context names). The context is written as `CallContext` serializes it,
+    /// straight from the call.
+    pub fn review_liquidation(
+        &mut self,
+        validator: &AccountInfo<'info>,
+        target_program: &Pubkey,
+        call_data: &[u8],
+        call: &[AccountInfo<'info>],
+        margin: &Pubkey,
+        authority: &Pubkey,
+    ) -> Result<CallPermit> {
+        let count = u32::try_from(call.len()).map_err(|_| VannaError::InvalidCallAccounts)?;
+        self.data.clear();
+        self.data.extend_from_slice(&REVIEW_LIQUIDATION_CALL);
+        target_program.serialize(&mut self.data)?;
+        call_data.serialize(&mut self.data)?;
+        count.serialize(&mut self.data)?;
+        for account in call {
+            account.key.serialize(&mut self.data)?;
+        }
+        margin.serialize(&mut self.data)?;
+        authority.serialize(&mut self.data)?;
+        self.invoke(validator, call, None)?;
+        read_answer(validator.key)
+    }
+
+    /// Calls `program` with `data` as `signer` (signing with `signer_seeds`), each account as writable as it was passed.
+    pub fn invoke_as(
+        &mut self,
+        program: &AccountInfo<'info>,
+        call: &[AccountInfo<'info>],
+        data: &[u8],
+        signer: &Pubkey,
+        signer_seeds: &[&[&[u8]]],
+    ) -> Result<()> {
+        self.data.clear();
+        self.data.extend_from_slice(data);
+        self.invoke(program, call, Some((signer, signer_seeds)))
+    }
+
+    /// Calls `program` with the data in the buffer and `call`'s accounts, all read-only when no signer is given.
+    fn invoke(
+        &mut self,
+        program: &AccountInfo<'info>,
+        call: &[AccountInfo<'info>],
+        signer: Option<(&Pubkey, &[&[&[u8]]])>,
+    ) -> Result<()> {
+        self.metas.clear();
+        self.infos.clear();
+        for account in call {
+            self.metas.push(match signer {
+                Some((key, _)) => AccountMeta {
+                    pubkey: *account.key,
+                    is_signer: account.key == key,
+                    is_writable: account.is_writable,
+                },
+                None => AccountMeta::new_readonly(*account.key, false),
+            });
+            self.infos.push(account.clone());
+        }
+        self.infos.push(program.clone());
+        let ix = Instruction {
+            program_id: *program.key,
+            accounts: std::mem::take(&mut self.metas),
+            data: std::mem::take(&mut self.data),
+        };
+        let result = match signer {
+            Some((_, seeds)) => invoke_signed(&ix, &self.infos, seeds),
+            None => invoke(&ix, &self.infos),
+        };
+        self.metas = ix.accounts;
+        self.data = ix.data;
+        result.map_err(Into::into)
+    }
+}
+
 fn invoke_readonly<'info>(program: &AccountInfo<'info>, accounts: &[AccountInfo<'info>], data: Vec<u8>) -> Result<()> {
     let metas = accounts.iter().map(|a| AccountMeta::new_readonly(a.key(), false)).collect();
     let ix = Instruction { program_id: program.key(), accounts: metas, data };
-    let mut infos = accounts.to_vec();
+    // Sized once: growing the list by one would copy it, and the allocator never frees the first copy.
+    let mut infos = Vec::with_capacity(accounts.len() + 1);
+    infos.extend_from_slice(accounts);
     infos.push(program.clone());
     invoke(&ix, &infos)?;
     Ok(())

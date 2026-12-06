@@ -93,6 +93,10 @@ pub mod vanna_credit_layer {
         instructions::admin::admin_register_integration(ctx)
     }
 
+    pub fn admin_register_venue(ctx: Context<AdminRegisterVenue>) -> Result<()> {
+        instructions::admin::admin_register_venue(ctx)
+    }
+
     pub fn lender_supply(ctx: Context<LenderSupply>, assets: u64, min_shares_out: u64) -> Result<()> {
         instructions::lending_pool::lender_supply(ctx, assets, min_shares_out)
     }
@@ -157,5 +161,12 @@ pub mod vanna_credit_layer {
 
     pub fn public_liquidate<'info>(ctx: Context<'info, PublicLiquidate<'info>>, settlement_len: u8) -> Result<()> {
         instructions::margin::public_liquidate(ctx, settlement_len)
+    }
+
+    pub fn public_liquidate_venue<'info>(
+        ctx: Context<'info, PublicLiquidateVenue<'info>>,
+        calls: Vec<VenueCall>,
+    ) -> Result<()> {
+        instructions::margin::public_liquidate_venue(ctx, calls)
     }
 }

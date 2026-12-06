@@ -21,7 +21,10 @@ pub struct MarginAccount {
     pub bump: u8,
     /// One bit per asset index: the allowed tokens this margin holds. Only these count as its collateral.
     pub held_token_bits: [u64; 4],
-    pub reserved: [u8; 5],
+    /// The margin has an account at the perps venue (collateral or a position there): every valuation then counts the
+    /// venue, and a liquidation closes it first. Set from the oracle's answer after each venue call.
+    pub venue_active: bool,
+    pub reserved: [u8; 4],
 }
 
 /// The tokens whose vault balances count as a margin's collateral, as an instruction sees them.
@@ -69,7 +72,8 @@ impl MarginAccount {
             event_sequence: 0,
             bump,
             held_token_bits: [0; 4],
-            reserved: [0u8; 5],
+            venue_active: false,
+            reserved: [0u8; 4],
         }
     }
 
@@ -120,6 +124,16 @@ impl MarginAccount {
                 held.release(*index);
             }
         }
+    }
+
+    /// Holds a token a venue liquidation paid into the margin, whatever the per-margin limit: the close-out that
+    /// follows must seize it. The limit only bounds what a close-out lists, and this adds at most the venue's one
+    /// collateral token.
+    pub fn hold_seizable(&mut self, asset_index: u16) -> Result<()> {
+        let mut held = self.held_tokens();
+        held.hold(asset_index)?;
+        self.held_token_bits = held.bits;
+        Ok(())
     }
 
     pub fn is_debt_active(&self, asset_index: u16) -> bool {

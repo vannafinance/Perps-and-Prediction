@@ -1,9 +1,10 @@
 //! Pricing a margin's positions and the health that decides borrows, withdrawals, external calls and liquidations.
 use crate::constants::{BASIS_POINTS, MAX_STALE_COLLATERAL_BPS, UNCAPPED};
 use crate::errors::VannaError;
-use crate::interface::{get_price, AgentAccounts, PriceChecks, PriceQuery, PriceResult};
+use crate::interface::{get_price, get_venue_price, AgentAccounts, PriceChecks, PriceQuery, PriceResult, VenuePrice, VenueQuery};
 use crate::math::{calculate_health, mul_div_ratio, CollateralValuation, DebtValuation, HealthSnapshot};
 use crate::state::asset_config::AssetConfig;
+use crate::state::venue::Venue;
 use anchor_lang::prelude::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +50,19 @@ impl Holding {
     }
 }
 
+/// A margin's account at the perps venue, to value with the venue's oracle.
+#[derive(Clone, Copy, Debug)]
+pub struct VenueHolding {
+    pub oracle: Pubkey,
+    pub query: VenueQuery,
+}
+
+impl VenueHolding {
+    pub fn of(venue: &Venue, margin: Pubkey) -> Self {
+        Self { oracle: venue.oracle, query: VenueQuery { program: venue.program_id, margin } }
+    }
+}
+
 /// A margin's positions, priced. Health is the value of every token the margin holds (farm receipts included) over
 /// the value of everything it owes, with no per-asset weights. Two lines apply: borrows, withdrawals and
 /// `margin_execute` need it above the borrow line (`ProtocolConfig::borrow_line_wad`, 1.25, so a position is at most
@@ -59,9 +73,20 @@ pub struct Valuation {
     pub prices: Vec<PriceResult>,
     is_debt: Vec<bool>,
     lends: Vec<bool>,
+    /// The margin's account at the perps venue, when valued: it also sits last in `prices`, as collateral, so every
+    /// health below counts its equity like a token (`value` for a liquidation, `borrow_value` otherwise).
+    pub venue: Option<VenuePrice>,
 }
 
 impl Valuation {
+    /// Counts the venue account as one more collateral position.
+    fn push_venue(&mut self, venue: VenuePrice) {
+        self.prices.push(PriceResult { value: venue.value, borrow_value: venue.borrow_value, checks: venue.checks });
+        self.is_debt.push(false);
+        self.lends.push(true);
+        self.venue = Some(venue);
+    }
+
     pub fn borrow_health(&self, required: PriceChecks, line_wad: u128) -> Result<HealthSnapshot> {
         self.require_debt_checks(required)?;
         let health = self.health_with(|slot, price| {
@@ -197,6 +222,28 @@ pub fn agents_of(holdings: &[Holding]) -> Vec<Pubkey> {
     agents
 }
 
+/// `agents_of`, with the venue's oracle when the venue is valued and any `extra` agent (the validator of a venue call).
+pub fn agents_with(holdings: &[Holding], venue: Option<&VenueHolding>, extra: &[Pubkey]) -> Vec<Pubkey> {
+    let mut agents = agents_of(holdings);
+    for key in venue.map(|venue| venue.oracle).iter().chain(extra) {
+        if !agents.contains(key) {
+            agents.push(*key);
+        }
+    }
+    agents
+}
+
+/// `value_holdings`, then the margin's venue account when it has one: everything the margin holds and owes.
+#[inline(never)]
+pub fn value_margin(holdings: &[Holding], venue: Option<&VenueHolding>, agents: &AgentAccounts) -> Result<Valuation> {
+    let mut valuation = value_holdings(holdings, agents)?;
+    if let Some(venue) = venue {
+        let (program, accounts) = agents.get(&venue.oracle)?;
+        valuation.push_venue(get_venue_price(program, accounts, &venue.query)?);
+    }
+    Ok(valuation)
+}
+
 #[inline(never)]
 pub fn value_holdings(holdings: &[Holding], agents: &AgentAccounts) -> Result<Valuation> {
     let mut prices = vec![PriceResult { value: 0, borrow_value: 0, checks: PriceChecks::ALL.0 }; holdings.len()];
@@ -225,5 +272,6 @@ pub fn value_holdings(holdings: &[Holding], agents: &AgentAccounts) -> Result<Va
         prices,
         is_debt: holdings.iter().map(|holding| holding.is_debt).collect(),
         lends: holdings.iter().map(|holding| holding.lends).collect(),
+        venue: None,
     })
 }
