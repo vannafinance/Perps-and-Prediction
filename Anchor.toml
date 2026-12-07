@@ -11,6 +11,7 @@ vanna_credit_layer = "H37YVBG3eGtz89ofd7iDLc2PJgn12778392XeU2QJcGC"
 vanna_oracle = "FXY5DRfekMUTbUp4uyCFpCZmCccrp6kPq3hTM4GRihnc"
 vanna_validator = "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th"
 outcome_yield_pool = "4kFzca1u9TUAVK7BjJZ5vVtfJ2QRATs38vN8Bq6qZwG3"
+vanna_hedging_vault = "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr"
 
 [provider]
 cluster = "https://rpc-devnet.solana.vanna.finance"
