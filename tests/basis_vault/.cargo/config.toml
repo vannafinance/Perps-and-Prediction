@@ -1,0 +1,8 @@
+# Shares the repository's target directory: the tests load the programs from target/deploy, and the Vanna helpers
+# (`tests/common`) include them from there.
+[build]
+target-dir = "../../target"
+
+[env]
+# Phoenix's fixture fetches the mainnet Phoenix, Ember and Hawkeye programs once a day and keeps them here.
+PHOENIX_MAINNET_BPF_PROGRAM_CACHE_DIR = { value = "../../target/deploy/.cache", relative = true }

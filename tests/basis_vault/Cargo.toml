@@ -1,0 +1,90 @@
+# The Phoenix basis vaults' tests: the vault on its own (`vault`, ported from the vault's repository) and the vault as
+# a margin's venue (`margin`: Vanna's core, oracle and validator around it). They run the real Phoenix, Ember and
+# Hawkeye programs from mainnet in Phoenix's own LiteSVM fixture, which needs LiteSVM 0.16 and Rust 1.93 or later, so
+# this crate keeps its own workspace, lock and toolchain, apart from the Vanna tests (LiteSVM 0.10, Rust 1.89).
+#
+# Build the programs first: from the repository root, the five Vanna programs,
+#   cargo build-sbf --tools-version v1.52 --manifest-path programs/<program>/Cargo.toml
+# then, from this directory (its .cargo/config.toml shares the repository's target directory), the two test programs
+# (`programs/`: a Jupiter stand-in that swaps at a quoted price, and the round-2 audit's hostile AMM), and the tests:
+#   cargo build-sbf --tools-version v1.52 --manifest-path programs/mock_jupiter/Cargo.toml --sbf-out-dir ../../target/deploy
+#   cargo build-sbf --tools-version v1.52 --manifest-path programs/hostile_amm/Cargo.toml --sbf-out-dir ../../target/deploy
+#   cargo test
+[package]
+name = "vanna_basis_vault_tests"
+version = "0.1.0"
+description = "Tests for the Phoenix basis vaults, alone and as a Vanna margin's venue"
+edition = "2021"
+publish = false
+autotests = false
+
+[dev-dependencies]
+vanna_hedging_vault = { path = "../../programs/vanna_hedging_vault", features = ["no-entrypoint"] }
+vanna_credit_layer = { path = "../../programs/vanna_credit_layer" }
+vanna_oracle = { path = "../../programs/vanna_oracle", features = ["no-entrypoint"] }
+vanna_validator = { path = "../../programs/vanna_validator", features = ["no-entrypoint"] }
+anchor-lang = { version = "1.1.2", features = ["init-if-needed", "event-cpi"] }
+anchor-spl = { version = "1.1.2", features = ["token_2022"] }
+bytemuck = "1.21"
+phoenix-rise-ix = { version = "=0.6.12", features = ["solana"] }
+# Phoenix's own LiteSVM fixture, with the real Phoenix, Ember and Hawkeye programs.
+litesvm = "=0.16.0"
+phoenix-rise-litesvm-test = "=0.6.12"
+base64 = "0.22"
+serde_json = "1"
+solana-account = "4.3"
+solana-compute-budget-interface = "3.0"
+solana-keypair = "3.1"
+solana-signer = "3.0"
+# What the Vanna tests' shared helpers (`tests/common`) use.
+pyth-solana-receiver-sdk = "2.0.0"
+solana-message = "4.2.4"
+solana-transaction = "4.1.5"
+solana-system-interface = "3.2.0"
+solana-program-pack = "3.1.0"
+spl-token-interface = "2.0.0"
+flate2 = "1"
+solana-last-restart-slot = { version = "3.1.0", features = ["sysvar"] }
+sha2 = "0.10"
+spl-token-2022-interface = "2.1.0"
+spl-associated-token-account-interface = "2.0.0"
+solana-transaction-error = "3.3.1"
+solana-instruction-error = "2.4.0"
+
+# The vault on its own: deposits, withdrawals, exits in kind, rebalances, caps and guards, for all five vaults.
+[[test]]
+name = "vault"
+path = "vault/main.rs"
+
+# The vaults as a margin's venue: deposits and withdrawals through `margin_execute` and the validator, the shares
+# valued by the oracle, borrowing against them and their liquidation, for all five vaults.
+[[test]]
+name = "margin"
+path = "margin/main.rs"
+
+# The vault's round-2 audit findings, one verifier each, asserting the fixed behaviour.
+[[test]]
+name = "audit_round2_v1"
+path = "vault/audit_round2/v1.rs"
+
+[[test]]
+name = "audit_round2_v2"
+path = "vault/audit_round2/v2.rs"
+
+[[test]]
+name = "audit_round2_v3"
+path = "vault/audit_round2/v3.rs"
+
+[[test]]
+name = "audit_round2_v4"
+path = "vault/audit_round2/v4.rs"
+
+[[test]]
+name = "audit_round2_v5"
+path = "vault/audit_round2/v5.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+# Its own workspace: see the top of this file.
+[workspace]
