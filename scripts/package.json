@@ -11,11 +11,12 @@
     "integrations-fork": "tsx src/fork/integrations.ts",
     "deploy-fork": "tsx src/fork/deploy-programs.ts",
     "prediction-vault": "tsx src/prediction/index.ts",
+    "basis-vaults": "tsx src/basis/index.ts",
     "check-config": "tsx src/tools/check-config.ts",
     "pyth-pusher": "tsx src/tools/pyth-pusher.ts",
     "flatten": "tsx src/tools/flatten.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsx --test test/deploy.test.ts test/prediction-vault.test.ts"
+    "test": "tsx --test test/deploy.test.ts test/prediction-vault.test.ts test/basis-vaults.test.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "0.32.1",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@types/node": "^22.10.2",
     "litesvm": "^0.8.0",
+    "litesvm-kit": "npm:litesvm@^1.6.3",
     "patch-package": "^8.0.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
