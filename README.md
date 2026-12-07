@@ -46,7 +46,7 @@ flowchart LR
 |---|---|
 | `vanna_credit_layer` | Lending pools (Earn), margin accounts (Margin), borrowing, health checks, liquidation. Every external call goes through `margin_execute`. |
 | `vanna_oracle`, `vanna_validator` | Price every holding, Phoenix positions included. Decide which calls a margin account may make and how much each may spend. |
-| `vanna_phoenix_vault` | One basis vault per asset: SOL, ETH, BTC, TSLA, META |
+| `vanna_hedging_vault` | Hedging vaults; today one basis vault per asset (SOL, ETH, BTC) hedged on Phoenix perpetuals |
 | `Vanna_outcome_yield_pool` | The Prediction Earn Vault, one pool per World market |
 | Keepers | Basis: reinvest funding, restore margin. Prediction: merge matched pairs, `settle` on resolution |
 
@@ -61,23 +61,22 @@ The vault buys an asset at spot and opens a short of the same size on Phoenix pe
 | Vault | A $10,000 USDC deposit | Margin | Short |
 |---|---|---|---|
 | SOL | All of it buys SOL, posted to Phoenix | The SOL itself (counted at 80%) | = SOL held |
-| ETH, BTC, TSLA, META | $5,000 buys the asset (xStocks for TSLA, META), $5,000 stays as USDC | USDC, 1x | = asset held |
+| ETH, BTC | $5,000 buys the asset, $5,000 stays as USDC | USDC, 1x | = asset held |
 
 Users deposit and withdraw USDC only. Jupiter does the swap, and Phoenix fills the short in the same instruction, so nothing waits in a queue. Shares are plain SPL tokens with no lockup.
 
 **Formulas**
 
 ```
-NAV          = asset_held × mark × multiplier + USDC_margin + unrealized_PnL + unsettled_funding
+NAV          = asset_held × mark + USDC_margin + unrealized_PnL + unsettled_funding
 share_price  = NAV / supply
 shares_out   = (NAV_after − NAV_before) × (supply + 1e6) / (NAV_before + 1e6)
 
 vault_APY   ≈ funding_APR × short_notional / NAV
             ≈ funding_APR          SOL vault (the whole NAV is shorted)
-            ≈ funding_APR / 2      ETH, BTC, TSLA, META (half the NAV is margin)
+            ≈ funding_APR / 2      ETH, BTC (half the NAV is margin)
 ```
 
-- **`multiplier`** is 1 except for xStocks. Backed reinvests dividends by raising it (METAx: 1.0028515), so the short is sized at `tokens × multiplier`.
 - **Fair pricing.** Each deposit and withdrawal is priced from the NAV before and after its own trade, so every user pays their own swap and taker fees.
 - **Compounding.** Funding raises the NAV as it accrues. The keeper reinvests it into more of the asset and a bigger short.
 
@@ -96,8 +95,6 @@ Example (illustrative rates): SOL vault at 16% and USDC borrow at 8%. At 3x, `3 
 | SOL | $7.9M | 20.5% / 16.2% | 25% of OI, $100k | Stops at 450 SOL (Phoenix counts ≤ 500 SOL per trader) |
 | ETH | $1.07M | 6.9% / −0.2% | 25% of OI, $300k | Deposits closed while 7-day funding is negative |
 | BTC | $2.4M | 8.2% / 12.5% | 25% of OI, $750k | |
-| TSLA | $1.18M | 28.6% / 21.2% | 25% of OI, $300k | Deposits close after hours |
-| META | $0.80M | 19.4% / 13.4% | 25% of OI, $200k | Deposits close after hours |
 
 **Guardrails**
 
@@ -179,11 +176,11 @@ More USDC supplied means more to borrow. More borrowing means more interest, whi
 
 | Path | What it is |
 |---|---|
-| `programs/` | The Vanna core: `vanna_credit_layer`, `vanna_oracle`, `vanna_validator` (integrations today: Jupiter, Kamino, Perena); `outcome_yield_pool`, the Prediction Earn Vault |
+| `programs/` | The Vanna core: `vanna_credit_layer`, `vanna_oracle`, `vanna_validator` (integrations today: Jupiter, Kamino, Perena, Phoenix perps with Ember, the basis vaults); `outcome_yield_pool`, the Prediction Earn Vault; `vanna_hedging_vault`, the hedging vaults (today the Phoenix basis vaults) |
 | `tests/` | Integration tests in LiteSVM: the built programs next to mainnet snapshots in `tests/fixtures/` (`prediction_vault`: the vault against Vanna, World's prediCt and Jupiter) |
-| `scripts/` | TypeScript CLI: config-driven deploy (`config/*.json`), per-instruction commands, fork tools; `prediction-vault` deploys the vault |
+| `scripts/` | TypeScript CLI: config-driven deploy (`config/*.json`), per-instruction commands, fork tools; `prediction-vault` deploys the Prediction Earn Vault, `basis-vaults` the three basis vaults (SOL, ETH, BTC) |
 
-Phoenix perps and the basis vaults are added on top of this core next.
+Phoenix perps and the basis vaults are built on top of this core.
 
 The Prediction Earn Vault is a port of a Solidity pool built for Polymarket (`solidity_yield_vault/`, reference only).
 It keeps that pool's share math and rounding exactly, and its layout:
@@ -208,19 +205,24 @@ Needs Rust 1.89.0 (from `rust-toolchain.toml`), Solana CLI 2.3 with platform-too
 
 ```bash
 # Programs -> target/deploy/*.so
-for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool; do
+for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool vanna_hedging_vault; do
   cargo build-sbf --tools-version v1.52 --manifest-path programs/$p/Cargo.toml
 done
 
 # IDLs -> target/idl/*.json (the scripts read them)
-for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool; do
+for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool vanna_hedging_vault; do
   anchor idl build -p $p -o target/idl/$p.json -t target/types/$p.ts
 done
 
 cargo test --manifest-path tests/Cargo.toml                   # Rust suites (build the programs first)
 cargo test --manifest-path tests/Cargo.toml --release --test prediction_vault   # the vault's suite alone
+(cd tests/basis_vault && cargo test)                          # the basis vaults, alone and as a margin's venue (see its Cargo.toml)
 cd scripts && npm ci && npm run typecheck && npm test         # deploy end to end in LiteSVM
 ```
+
+The basis vault suite runs Phoenix's mainnet programs in Phoenix's own LiteSVM fixture, in its own workspace (Rust 1.93+).
+Its `margin` target also writes the Phoenix chain the scripts' basis deploy test runs on
+(`target/basis-vault/phoenix-chain.json.gz`), so run it before `npm test`.
 
 Deploy the Prediction Earn Vault after Vanna and its USDC pool. `apply` deploys the program when it is missing,
 initializes its config (signed by the upgrade authority), allows the markets in `scripts/config/prediction-vault.json`
@@ -233,6 +235,20 @@ npm run prediction-vault -- plan --network fork        # what it would send
 npm run prediction-vault -- apply --network fork
 npm run prediction-vault -- status --network fork
 # mainnet: add --yes; the first deploy needs the keypair of 4kFzca1u9TUAVK7BjJZ5vVtfJ2QRATs38vN8Bq6qZwG3 (--program-keypair)
+```
+
+Deploy the basis vaults after Vanna. `apply` deploys `vanna_hedging_vault` when it is missing, initializes it (signed
+by the upgrade authority), creates the three vaults of `scripts/config/basis-vaults.json` (each vault's Phoenix market,
+order book, tick and lot size are read from Phoenix's accounts on chain), prices PHUSD and each vault's shares in the
+oracle, registers the shares as collateral and the vault program as an integration. Set `keeper` in the config first.
+Phoenix must then onboard each vault's trader (its onboarding is permissioned); `status` lists them:
+
+```bash
+cd scripts
+npm run basis-vaults -- plan --network fork
+npm run basis-vaults -- apply --network fork
+npm run basis-vaults -- status --network fork
+# mainnet: add --yes; the first deploy needs the keypair of GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr (--program-keypair)
 ```
 
 Live checks against mainnet (read-only; set `RPC_URL` for your own RPC):
