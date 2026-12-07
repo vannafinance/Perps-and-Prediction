@@ -1,7 +1,7 @@
 [package]
 name = "vanna_validator"
 version = "0.1.0"
-description = "Vanna's validator: which external calls a margin may make, one module per program (Jupiter, Kamino, Perena, Ember, Phoenix)"
+description = "Vanna's validator: which external calls a margin may make, one module per program (Jupiter, Kamino, Perena, Ember, Phoenix, the Phoenix basis vaults)"
 edition.workspace = true
 rust-version.workspace = true
 

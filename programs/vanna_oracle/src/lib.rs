@@ -1,4 +1,5 @@
 //! Vanna's oracle: the dollar value of every token a margin holds or owes.
+pub mod basis;
 pub mod kamino;
 pub mod market;
 pub mod perena;
@@ -145,4 +146,7 @@ pub enum OracleError {
     NotAVenueHolding,
     #[msg("Instruction data is malformed")]
     MalformedInstruction,
+    // Added with the Phoenix basis vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("Account is not an allowed Phoenix basis vault, or not the share mint, asset or trader account it names")]
+    InvalidBasisVault,
 }

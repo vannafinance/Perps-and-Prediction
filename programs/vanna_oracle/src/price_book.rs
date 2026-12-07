@@ -1,5 +1,6 @@
 //! The price book: the interface every price source implements, which source prices each mint and with what
 //! setting, and the one entry point that prices a query through it.
+use crate::basis::BasisOracle;
 use crate::kamino::KaminoOracle;
 use crate::market::{MarketOracle, EMPTY_SCOPE_CHAIN};
 use crate::perena::PerenaOracle;
@@ -26,16 +27,20 @@ pub enum SourceKind {
     Market,
     Kamino,
     Perena,
+    // Added with the Phoenix basis vaults: after every earlier kind, so stored kinds keep their bytes.
+    PhoenixBasis,
 }
 
 impl SourceKind {
-    /// Stored as 1, 2, 3; 0 is an entry from before kinds existed and prices nothing.
+    /// Stored as 1, 2, 3, 4; 0 is an entry from before kinds existed and prices nothing.
     pub fn byte(self) -> u8 {
         self as u8 + 1
     }
 
     pub fn from_byte(byte: u8) -> Option<Self> {
-        [SourceKind::Market, SourceKind::Kamino, SourceKind::Perena].get(usize::from(byte).checked_sub(1)?).copied()
+        [SourceKind::Market, SourceKind::Kamino, SourceKind::Perena, SourceKind::PhoenixBasis]
+            .get(usize::from(byte).checked_sub(1)?)
+            .copied()
     }
 
     pub fn validate(self, source: &PriceSource, prices: &PriceContext) -> Result<()> {
@@ -43,6 +48,7 @@ impl SourceKind {
             SourceKind::Market => MarketOracle::validate(source, prices),
             SourceKind::Kamino => KaminoOracle::validate(source, prices),
             SourceKind::Perena => PerenaOracle::validate(source, prices),
+            SourceKind::PhoenixBasis => BasisOracle::validate(source, prices),
         }
     }
 
@@ -51,12 +57,14 @@ impl SourceKind {
             SourceKind::Market => MarketOracle::price(source, prices),
             SourceKind::Kamino => KaminoOracle::price(source, prices),
             SourceKind::Perena => PerenaOracle::price(source, prices),
+            SourceKind::PhoenixBasis => BasisOracle::price(source, prices),
         }
     }
 }
 
 /// A source's setting. Market reads the Scope and Pyth fields and the bounds; Kamino only `receipt_account` (the
-/// reserve) and `receipt_program`; Perena those and `max_age_secs`. Every other field stays at its default.
+/// reserve) and `receipt_program`; Perena those and `max_age_secs`; PhoenixBasis `receipt_account` (the vault) and
+/// `receipt_program` (the vault program). Every other field stays at its default.
 #[repr(C)]
 #[derive(
     Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, AnchorSerialize, AnchorDeserialize, InitSpace, Debug, PartialEq, Eq,

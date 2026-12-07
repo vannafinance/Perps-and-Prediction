@@ -6,6 +6,9 @@
 //! Phoenix, the perps venue, with Ember (its collateral wrapper), is the one module passed the call's accounts: it
 //! reads Phoenix's exchange, asset map and withdrawal queue to see which market an order trades and whether a
 //! withdrawal is paid now. It also reviews the closing calls a liquidation makes (`review_liquidation_call`).
+//!
+//! The Phoenix basis vaults take a margin's USDC for their shares and pay it back, in three vaults only (SOL, ETH, BTC: `basis`).
+pub mod basis;
 pub mod jupiter;
 pub mod kamino;
 pub mod perena;
@@ -30,6 +33,7 @@ pub mod vanna_validator {
             perena::PERENA => perena::permit_for(data, accounts),
             phoenix::EMBER => phoenix::ember_permit(data, accounts),
             phoenix::PHOENIX => phoenix::owner_permit(&context, ctx.remaining_accounts),
+            basis::BASIS_PROGRAM => basis::permit_for(data, accounts),
             _ => err!(ValidatorError::UnknownProgram),
         }
     }
@@ -81,4 +85,7 @@ pub enum ValidatorError {
     MarketNotAllowed,
     #[msg("Phoenix would queue this withdrawal instead of paying it now")]
     WithdrawWouldQueue,
+    // Added with the Phoenix basis vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("A margin may not use this basis vault")]
+    VaultNotAllowed,
 }
