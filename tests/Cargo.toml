@@ -116,3 +116,9 @@ path = "audit_findings/perena/main.rs"
 [[test]]
 name = "prediction_vault"
 path = "prediction_vault/main.rs"
+
+# Phoenix perps as the venue: margin_execute through the validator, the oracle's venue price, the five-position cap
+# and the one-transaction venue liquidation, against Phoenix and Ember from the localnet fixture.
+[[test]]
+name = "phoenix"
+path = "external/phoenix/main.rs"
