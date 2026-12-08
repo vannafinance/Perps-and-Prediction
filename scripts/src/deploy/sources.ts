@@ -10,8 +10,9 @@ export type SourceKind =
   | { market: Record<string, never> }
   | { kamino: Record<string, never> }
   | { perena: Record<string, never> }
-  | { phoenixBasis: Record<string, never> };
-const SOURCE_KIND_BYTE = { market: 1, kamino: 2, perena: 3, phoenixBasis: 4 } as const;
+  | { phoenixBasis: Record<string, never> }
+  | { phoenixGamma: Record<string, never> };
+const SOURCE_KIND_BYTE = { market: 1, kamino: 2, perena: 3, phoenixBasis: 4, phoenixGamma: 5 } as const;
 
 export function kindByte(kind: SourceKind): number {
   return SOURCE_KIND_BYTE[Object.keys(kind)[0] as keyof typeof SOURCE_KIND_BYTE];
