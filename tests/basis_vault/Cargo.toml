@@ -5,7 +5,7 @@
 #
 # Build the programs first: from the repository root, the five Vanna programs,
 #   cargo build-sbf --tools-version v1.52 --manifest-path programs/<program>/Cargo.toml
-# then, from this directory (its .cargo/config.toml shares the repository's target directory), the two test programs
+# and Vanna's options venue (see the `gamma` target below); then, from this directory (its .cargo/config.toml shares the repository's target directory), the two test programs
 # (`programs/`: a Jupiter stand-in that swaps at a quoted price, and the round-2 audit's hostile AMM), and the tests:
 #   cargo build-sbf --tools-version v1.52 --manifest-path programs/mock_jupiter/Cargo.toml --sbf-out-dir ../../target/deploy
 #   cargo build-sbf --tools-version v1.52 --manifest-path programs/hostile_amm/Cargo.toml --sbf-out-dir ../../target/deploy
@@ -23,6 +23,8 @@ vanna_hedging_vault = { path = "../../programs/vanna_hedging_vault", features = 
 vanna_credit_layer = { path = "../../programs/vanna_credit_layer" }
 vanna_oracle = { path = "../../programs/vanna_oracle", features = ["no-entrypoint"] }
 vanna_validator = { path = "../../programs/vanna_validator", features = ["no-entrypoint"] }
+# Vanna's options venue (programs/vanna_options): the gamma vaults write their calls on it.
+vanna_options = { path = "../../programs/vanna_options", features = ["no-entrypoint"] }
 anchor-lang = { version = "1.1.2", features = ["init-if-needed", "event-cpi"] }
 anchor-spl = { version = "1.1.2", features = ["token_2022"] }
 bytemuck = "1.21"
@@ -61,6 +63,14 @@ path = "vault/main.rs"
 [[test]]
 name = "margin"
 path = "margin/main.rs"
+
+# The gamma vaults: short calls on Vanna's options venue against a long Phoenix perp, alone and as a margin's
+# collateral. Needs target/deploy/vanna_options.so, built from programs/vanna_options:
+#   cargo build-sbf --tools-version v1.52 --manifest-path ../../programs/vanna_options/Cargo.toml --sbf-out-dir <scratch>
+# then copied there (building it in place would write a new program keypair into target/deploy).
+[[test]]
+name = "gamma"
+path = "gamma/main.rs"
 
 # The vault's round-2 audit findings, one verifier each, asserting the fixed behaviour.
 [[test]]
