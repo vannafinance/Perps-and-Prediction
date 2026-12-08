@@ -1,0 +1,31 @@
+{
+  "name": "vanna-gamma-keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "The keeper bot of Vanna's gamma vaults: short calls on Vanna's options venue and a long Phoenix perp at their delta, written when Derive's market pays a premium over realized volatility, within the caps the vault program checks on chain.",
+  "scripts": {
+    "keeper": "tsx bot/src/main.ts",
+    "scan": "tsx bot/src/main.ts scan",
+    "backtest": "tsx live-test/backtest.ts",
+    "test": "tsx --test bot/test/unit.test.ts bot/test/strategy.cases.test.ts bot/test/keeper.test.ts bot/test/e2e.scenarios.test.ts",
+    "test:unit": "tsx --test bot/test/unit.test.ts",
+    "typecheck": "tsc --noEmit",
+    "sync-core": "bash scripts/sync-core.sh",
+    "deploy-gcp": "bash bot/deploy/gcp/deploy.sh"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "0.32.1",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.98.4",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "litesvm-kit": "npm:litesvm@^1.6.3",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "tickSecs": 60,
+  "priorityMicroLamports": 0,
+  "derive": { "api": "https://api.derive.xyz/v3" },
+  "phoenix": { "api": "https://perp-api.phoenix.trade" },
+  "vaults": {
+    "ETH": { "assetMint": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", "currency": "ETH", "strategy": { "amountStep": 0.01, "minWrite": 0.1 } },
+    "BTC": { "assetMint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", "currency": "BTC", "strategy": { "amountStep": 0.01, "minWrite": 0.01 } },
+    "SOL": { "assetMint": "So11111111111111111111111111111111111111112", "currency": "SOL", "strategy": { "amountStep": 0.1, "minWrite": 1 } }
+  }
+}

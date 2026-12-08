@@ -1,0 +1,28 @@
+{
+  "vaults": {
+    "SOL": {
+      "assetMint": "So11111111111111111111111111111111111111112",
+      "underlying": 2,
+      "feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
+      "index": {"scope": true, "pyth": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"},
+      "params": {"maxCalls": "1500", "callCollateralBps": 4000, "minStrikeBps": 500, "maxStrikeBps": 2500, "maxExpirySecs": 691200, "minPremiumBps": 25, "optionBandBps": 2000, "minIdleBps": 1000, "maxDepositUsd": "100000", "maxNavUsd": "250000", "keeperBandBps": 20, "maxRebalanceUsd": "50000", "marginBps": 5000, "depositsOpen": true},
+      "share": {"maxCollateralPerMargin": "100000", "collateral": false, "deposit": false}
+    },
+    "ETH": {
+      "assetMint": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+      "underlying": 0,
+      "feed": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+      "index": {"pyth": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace"},
+      "params": {"maxCalls": "70", "callCollateralBps": 4000, "minStrikeBps": 500, "maxStrikeBps": 2500, "maxExpirySecs": 691200, "minPremiumBps": 25, "optionBandBps": 2000, "minIdleBps": 1000, "maxDepositUsd": "100000", "maxNavUsd": "250000", "keeperBandBps": 20, "maxRebalanceUsd": "50000", "marginBps": 5000, "depositsOpen": true},
+      "share": {"maxCollateralPerMargin": "100000", "collateral": false, "deposit": false}
+    },
+    "BTC": {
+      "assetMint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+      "underlying": 1,
+      "feed": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+      "index": {"pyth": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43"},
+      "params": {"maxCalls": "2.5", "callCollateralBps": 4000, "minStrikeBps": 500, "maxStrikeBps": 2500, "maxExpirySecs": 691200, "minPremiumBps": 25, "optionBandBps": 2000, "minIdleBps": 1000, "maxDepositUsd": "100000", "maxNavUsd": "250000", "keeperBandBps": 20, "maxRebalanceUsd": "50000", "marginBps": 5000, "depositsOpen": true},
+      "share": {"maxCollateralPerMargin": "100000", "collateral": false, "deposit": false}
+    }
+  }
+}

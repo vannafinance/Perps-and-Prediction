@@ -1,0 +1,23 @@
+node_modules
+dist
+.DS_Store
+*.log
+
+# Secrets: never commit keypairs or env files.
+*-keypair.json
+id.json
+.env
+.env.*
+!.env.example
+keeper-state.json
+
+# The live test's keys, backups and records (live-test/README.md).
+live-test/keys/
+live-test/backups/
+live-test/ledger*.json
+live-test/nav*.jsonl
+live-test/keeper-state.json
+live-test/*.log
+
+# The backtest's cached market data (live-test/backtest.ts fetches it again).
+live-test/backtest-data/

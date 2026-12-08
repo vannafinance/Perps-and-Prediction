@@ -1,0 +1,861 @@
+{
+  "rpc": "https://rpc-devnet.solana.vanna.finance",
+  "readAt": "2026-12-07T22:22:13.211Z",
+  "programs": {
+    "vanna_credit_layer": {
+      "id": "H37YVBG3eGtz89ofd7iDLc2PJgn12778392XeU2QJcGC",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 1048672,
+      "slot": 0
+    },
+    "vanna_oracle": {
+      "id": "FXY5DRfekMUTbUp4uyCFpCZmCccrp6kPq3hTM4GRihnc",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 425496,
+      "slot": 476797584
+    },
+    "vanna_validator": {
+      "id": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 435728,
+      "slot": 0
+    },
+    "vanna_options": {
+      "id": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 774600,
+      "slot": 0
+    },
+    "vanna_hedging_vault": {
+      "id": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 1109552,
+      "slot": 478271809
+    },
+    "outcome_yield_pool": {
+      "id": "4kFzca1u9TUAVK7BjJZ5vVtfJ2QRATs38vN8Bq6qZwG3",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 599112,
+      "slot": 476501184
+    },
+    "kamino": {
+      "id": "KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "GzFgdRJXmawPhGeBsyRCDLx4jAKPsvbUqoqitzppkzkW",
+      "bytes": 10485715,
+      "slot": 472935074
+    },
+    "perena": {
+      "id": "save8RQVPMWNTzU18t3GBvBkN9hT7jsGjiCQ28FpD9H",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "7Tn58JpSvBHeB5Mk1JEby3kCPMKTZaN9pUdhTFpKE5sh",
+      "bytes": 2133788,
+      "slot": 474643965
+    },
+    "basis": {
+      "id": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+      "bytes": 1109552,
+      "slot": 478271809
+    },
+    "titan": {
+      "id": "T1TANpTeScyeqVzzgNViGDNrkQ6qHz9KrSBS4aNXvGT",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "H92mY1R6CYDPpHjisrE3C7xqfgp7751f2R13aRoT4SbB",
+      "bytes": 3324616,
+      "slot": 473476267
+    },
+    "jupiter": {
+      "id": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "CvQZZ23qYDWF2RUpxYJ8y9K4skmuvYEEjH7fK58jtipQ",
+      "bytes": 2892224,
+      "slot": 470226883
+    },
+    "phoenix": {
+      "id": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "GPgADQrhzGoUgLqxsZMKvSpwcLaJFVTq6gEixKhmcwpm",
+      "bytes": 3624048,
+      "slot": 471017960
+    },
+    "ember": {
+      "id": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "GPgADQrhzGoUgLqxsZMKvSpwcLaJFVTq6gEixKhmcwpm",
+      "bytes": 91480,
+      "slot": 395020704
+    },
+    "world_predict": {
+      "id": "prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "6YrRV52Eq3qmWYyMsq9Wn3kCTokk1xYQJgpKQTWrKj7b",
+      "bytes": 1000000,
+      "slot": 474014577
+    },
+    "pyth_receiver": {
+      "id": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "6oXTdojyfDS8m5VtTaYB9xRCxpKGSvKJFndLUPV3V3wT",
+      "bytes": 1355920,
+      "slot": 327047637
+    },
+    "pyth_push_oracle": {
+      "id": "pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "6oXTdojyfDS8m5VtTaYB9xRCxpKGSvKJFndLUPV3V3wT",
+      "bytes": 279184,
+      "slot": 261073328
+    },
+    "scope": {
+      "id": "HFn8GnPADiny6XqUoWE8uRPPxb29ikn4yTuPa9MF2fWJ",
+      "exists": true,
+      "executable": true,
+      "upgradeAuthority": "4R33WT7isNgzALNyvpZKiZQARtZNAXarWB3prUbPkXX7",
+      "bytes": 10485715,
+      "slot": 467682419
+    }
+  },
+  "protocol": {
+    "protocolConfig": "AaPWryNxe9eiNHVWVPSkuEBz9GNyiAif9uEJY2SKRRYk",
+    "eventAuthority": "9hHtFmteDNQiyqifnsrPiUw5stH6B4AC8G42yAc878wN",
+    "admin": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+    "treasury": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+    "operatingMode": 0,
+    "allowedTokens": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      21,
+      22,
+      23,
+      24
+    ],
+    "limits": {
+      "maxAssets": 28,
+      "maxDebts": 3,
+      "maxVenues": 2,
+      "maxTokens": 6,
+      "healthLineBps": 11000,
+      "liquidationFeeBps": 2000
+    },
+    "marginPdaSeeds": "[\"margin\", authority]"
+  },
+  "assets": [
+    {
+      "symbol": "usdc",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "assetConfig": "2AbzAudotZqN3CKxmnFZQLbKfWqcWXkQjT1UHVyHM4eS",
+      "registered": true,
+      "index": 0,
+      "allowed": true,
+      "collateral": true,
+      "borrow": true,
+      "ltvBps": 8000,
+      "liquidationThresholdBps": 8500,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "usdt",
+      "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "assetConfig": "HC5R9hVWKsXxxcfoczM26m159rDZFRV4UWxzx98u2xvv",
+      "registered": true,
+      "index": 1,
+      "allowed": true,
+      "collateral": true,
+      "borrow": true,
+      "ltvBps": 8000,
+      "liquidationThresholdBps": 8500,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "wsol",
+      "mint": "So11111111111111111111111111111111111111112",
+      "assetConfig": "EWWMd3G3cmhMzo3mXi11JGBNQPNsvidd7PJeGxEwjMXa",
+      "registered": true,
+      "index": 2,
+      "allowed": true,
+      "collateral": true,
+      "borrow": true,
+      "ltvBps": 7000,
+      "liquidationThresholdBps": 8000,
+      "kind": "Token",
+      "decimals": 9
+    },
+    {
+      "symbol": "jitosol",
+      "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+      "assetConfig": "Ftn5Xjmd76MUh9B1kqzUuN4C3iVkthpPUhLfFsHbCrQ6",
+      "registered": true,
+      "index": 3,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 7000,
+      "liquidationThresholdBps": 8000,
+      "kind": "Token",
+      "decimals": 9
+    },
+    {
+      "symbol": "jupsol",
+      "mint": "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v",
+      "assetConfig": "GA3wQBLUBXYEfUhwEk8vHV6DJHU5ofueRdm2UBzRfTbs",
+      "registered": true,
+      "index": 4,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 7000,
+      "liquidationThresholdBps": 8000,
+      "kind": "Token",
+      "decimals": 9
+    },
+    {
+      "symbol": "jupusd",
+      "mint": "JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD",
+      "assetConfig": "DdVW5odLfXKgu8iYRxrTyBANUfnfGSjBZJMfgdv4TFQu",
+      "registered": true,
+      "index": 5,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 8000,
+      "liquidationThresholdBps": 8500,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "nvdax",
+      "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+      "assetConfig": "J8wGUUAW9E5CtVir6WdydKYEHCZLgz5uKGskJT3zuxpR",
+      "registered": true,
+      "index": 6,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5500,
+      "liquidationThresholdBps": 6500,
+      "kind": "Token",
+      "decimals": 8
+    },
+    {
+      "symbol": "tslax",
+      "mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+      "assetConfig": "CMt5jvk6upwHVAc9QNAn9gvoWnbgZ43NTKht1ZDNWnmr",
+      "registered": true,
+      "index": 7,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5500,
+      "liquidationThresholdBps": 6500,
+      "kind": "Token",
+      "decimals": 8
+    },
+    {
+      "symbol": "googlx",
+      "mint": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+      "assetConfig": "HGvUBaUCvTXvLjZ2PE3ggMwUxy8eNLAqX1VEqQHvEK5G",
+      "registered": true,
+      "index": 8,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5500,
+      "liquidationThresholdBps": 6500,
+      "kind": "Token",
+      "decimals": 8
+    },
+    {
+      "symbol": "aaplx",
+      "mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+      "assetConfig": "CRS9i2zrhT97mgoqzsw7gr245FDHTczsKFym5uqnCuL",
+      "registered": true,
+      "index": 9,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5500,
+      "liquidationThresholdBps": 6500,
+      "kind": "Token",
+      "decimals": 8
+    },
+    {
+      "symbol": "skr",
+      "mint": "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
+      "assetConfig": "BVCzBUUda7oLBVbLMnDDLPfMgJbMMG8zSFoN84rbV3dd",
+      "registered": true,
+      "index": 10,
+      "allowed": true,
+      "collateral": true,
+      "borrow": true,
+      "ltvBps": 4000,
+      "liquidationThresholdBps": 5500,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "kusdc",
+      "mint": "B8V6WVjPxW1UGwVDfxH2d2r8SyT4cqn7dQRK6XneVa7D",
+      "assetConfig": "2gAjAfEUgNW93UAwLRFFG2rpvrEy9w8degRhJmc78rDX",
+      "registered": true,
+      "index": 11,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "ksol",
+      "mint": "2UywZrUdyqs5vDchy7fKQJKau2RVyuzBev2XKGPDSiX1",
+      "assetConfig": "Etd78MksFztTLkr63CjWURqtHRBb7Z3aZnyoJETDmNr6",
+      "registered": true,
+      "index": 12,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "kusdt",
+      "mint": "B8zf4kojJbwgCRKA7rLaLhRCZBGhgAJp8wPBVZZHMhSv",
+      "assetConfig": "AaCxt3rHrd1aLDjfgD4iMgNKLZVsYeNVRffcbSmKRARn",
+      "registered": true,
+      "index": 13,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "kjitosol",
+      "mint": "9ucQp7thL38MDDTSER5ou24QnVSTZFLevDsZC1cAFkKy",
+      "assetConfig": "BDFDkGjVeHmXNEoPmXUJmZ956ktFVszczkVHGUFA4Zwr",
+      "registered": true,
+      "index": 14,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "kjupsol",
+      "mint": "8euYpQt56z9hA2ZcFCQuWK6gAptrLcJuMZ5PtMpUwbuY",
+      "assetConfig": "Heu9NfHfhkHuHX6Mk4FcZouj7JaHd41D2wRLa5QA4av1",
+      "registered": true,
+      "index": 15,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "usdstar",
+      "mint": "star9agSpjiFe3M49B3RniVU4CMBBEK3Qnaqn3RGiFM",
+      "assetConfig": "2kYM3jziBeLZd9ibiTNrV1qRMEA8rxJWLF91VT6tEF1x",
+      "registered": true,
+      "index": 16,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "usdstarj",
+      "mint": "3AJYCjrhKitmBd8tRUurPA5dGHCAQh6A8L9DkuSC37Rm",
+      "assetConfig": "5iNcCp9PkSbBhRSMYstf82iNCJrM6g6S1M5iELE7YWkV",
+      "registered": true,
+      "index": 17,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "vbsol",
+      "mint": "zMv5AVEURXUVBNmTqvV7ecgXun4uRAq8m3JM13iW71B",
+      "assetConfig": "EmGPSBszonVdXZ2kJSFuHYAW2WeoxQ6hYkU9QoigmW5p",
+      "registered": true,
+      "index": 21,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "vbeth",
+      "mint": "6Xin8G4Lq9RPxEDc1NnZ4JAkqwLstnosbnu3AeQavVuZ",
+      "assetConfig": "xqHjVj59FM5YW9xtDnhBo5CMbARffPnsybEUE6zziT3",
+      "registered": true,
+      "index": 22,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "vbbtc",
+      "mint": "7LgRZNY3XTLx95LL1YYz4q7cFLAwupwtEjYepBPvSJ1R",
+      "assetConfig": "C5aksoM3NGhTTwaxJyqVxdXV7WCFXnaETQaRS6zYySnR",
+      "registered": true,
+      "index": 23,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "vbtsla",
+      "mint": "AzYyMurfA6r5hhBT2R294Zx6pMdeZfCYJ48AkcEnc43T",
+      "assetConfig": "2hvd4v2dxdnJGsRpRdVnbxqnF5VEMKwaHvBmoMyACa4P",
+      "registered": true,
+      "index": 24,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 5000,
+      "liquidationThresholdBps": 6000,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "vgeth",
+      "mint": "ETJ6BcCauqaFTK6RoCfJTaFstPLs5eHRW1Gm8KJVfWro",
+      "assetConfig": "3c7UwXhRmmxZJPvkxVqamC8yrA6uKXRDPWT2W4kt86ab",
+      "registered": false
+    },
+    {
+      "symbol": "vgbtc",
+      "mint": "9p8REGL9azFNpzqXKQLUCsCtV4SzbdXhy69VEMq7WbTT",
+      "assetConfig": "FyCiMESjyqVQW5jLJp9FEZwWuj3UyfzhGDPwH4fndQdb",
+      "registered": false
+    },
+    {
+      "symbol": "phusd (Phoenix venue collateral)",
+      "mint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+      "assetConfig": "4S1yaQ4FsRZ3MNtraWD2s9jfPJpCkWkjjFgbbGTkzR39",
+      "registered": true,
+      "index": 18,
+      "allowed": true,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 8000,
+      "liquidationThresholdBps": 8500,
+      "kind": "Token",
+      "decimals": 6
+    },
+    {
+      "symbol": "phoenix venue",
+      "mint": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+      "assetConfig": "BRPHeCAoBCHhFVx9SMK8XBV3MnhR8yFjhqZSb1PHBLu",
+      "registered": true,
+      "index": 19,
+      "allowed": false,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 8000,
+      "liquidationThresholdBps": 8500,
+      "kind": "Venue",
+      "decimals": 0
+    },
+    {
+      "symbol": "options venue",
+      "mint": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy",
+      "assetConfig": "HgDWP7BGCfqPJEhTS4s59VYQAgCCVrXyk8jWVokq4VfU",
+      "registered": true,
+      "index": 20,
+      "allowed": false,
+      "collateral": true,
+      "borrow": false,
+      "ltvBps": 0,
+      "liquidationThresholdBps": 8500,
+      "kind": "Venue",
+      "decimals": 0
+    }
+  ],
+  "pools": [
+    {
+      "symbol": "usdc",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "reserve": "A4x4ZZn134HAodwDdFdB9hquaqhwcxqbq5mVxnTXTY4t",
+      "exists": true,
+      "liquidityVault": "CVrvxziroPPDMQ6ujE1o3fHDu2vKsJv28RVrVeLA5VuR",
+      "lenderShareMint": "Fj992jZvsykN19LotAdxdtBrM3sFYrfachmNteUgERZ8",
+      "status": 0,
+      "totalBorrowAssets": "149884816682",
+      "accountedLiquidity": "127168405151"
+    },
+    {
+      "symbol": "usdt",
+      "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "reserve": "EkSogUZ3gLwFD7oeefFLjXwrnbhu3bcWuVxYxshXuk2X",
+      "exists": true,
+      "liquidityVault": "GRRhzAEAM8w58QuyjGDdzGY5Jn64GMAEPc5ej5C7QTDu",
+      "lenderShareMint": "8aCbzJJeLDhRGpdZd47BShyo9PD6MQSzNvNUoA13eT6F",
+      "status": 0,
+      "totalBorrowAssets": "20158987199",
+      "accountedLiquidity": "243053107619"
+    },
+    {
+      "symbol": "wsol",
+      "mint": "So11111111111111111111111111111111111111112",
+      "reserve": "qKe68DeWMV8MHqDzMvK7W3b98eii63NkMg9CtePvEZK",
+      "exists": true,
+      "liquidityVault": "37K8agTpQbkLiGxufDr7S7p6fbz3AsrmUt4r26UR1rjX",
+      "lenderShareMint": "EK9uA9sLhLxWd3QznpBeuhtJAfbKxsEQ5ceHnNyGu7Jy",
+      "status": 0,
+      "totalBorrowAssets": "359853609712",
+      "accountedLiquidity": "7460838254431"
+    },
+    {
+      "symbol": "skr",
+      "mint": "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
+      "reserve": "8YMfc1ySbvgUdn82T9DkbUnd8uAZ53D5QbFeMkSZacLu",
+      "exists": true,
+      "liquidityVault": "9er2bCYxnLsrNjicWFp8Ah5xTZ5yvB3PQQEatK2YorAF",
+      "lenderShareMint": "3z5FdQtjTFdgfUMUnsxHZZXrYxaXydkGQYKeGJeTD1ag",
+      "status": 0,
+      "totalBorrowAssets": "152854502567",
+      "accountedLiquidity": "912156391802"
+    }
+  ],
+  "integrations": [
+    {
+      "name": "kamino",
+      "program": "KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD",
+      "integration": "4VtyGZq8J6MnPepaWvr8TAz2ncc3Zu5e7Skvrh3n46N3",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "AKpEHoSsCQHG8odrRVg8WRjiH5u1uJZCtRmyUmcMg66q",
+      "ruleBookExists": true,
+      "rulesIn": "rule book"
+    },
+    {
+      "name": "perena",
+      "program": "save8RQVPMWNTzU18t3GBvBkN9hT7jsGjiCQ28FpD9H",
+      "integration": "AvzEam6rKYj5ijY1mCZ5t58Xyo1ntcfCkbHwC1EQ7yDR",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "9Vh8NprYxPkVkCbWPLojKqgxV7p6uTWV947ptywnuAXw",
+      "ruleBookExists": true,
+      "rulesIn": "rule book"
+    },
+    {
+      "name": "basis",
+      "program": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "integration": "D1x5NnYFZAxhWnYjKvYd3W36LxKdMhPnAdibk3PrUfpz",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "B2beLGHrRvXJwzwhhvv3kyXNLmv7bPLLLV6aWEhiGb1r",
+      "ruleBookExists": true,
+      "rulesIn": "rule book"
+    },
+    {
+      "name": "titan",
+      "program": "T1TANpTeScyeqVzzgNViGDNrkQ6qHz9KrSBS4aNXvGT",
+      "integration": "v6UYWut9hG6Rq4cBmLro3TVQ9Zpv86okqU7vnjK7KZP",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "2ddHMox6JAPzqDQTHejBXQhL4s9SHHgPJ5URJpaJYS7g",
+      "ruleBookExists": true,
+      "rulesIn": "rule book"
+    },
+    {
+      "name": "jupiter",
+      "program": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "integration": "CELeqZnSvbBAHBHkQPiEH2o1dnQ6zh543Soe2XXfu4cx",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "4ko5q5kwxCQu2sADxA66HNSNd4PjWnrMYKVQWw6BknQB",
+      "ruleBookExists": false,
+      "rulesIn": "validator code"
+    },
+    {
+      "name": "phoenix",
+      "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+      "integration": "Cg3Ntrhszd3grYoFZyr6GnKhubTcjqMUhn1J8fjLgRpv",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "GFg1UZk4yfRrVoGtbeMiia3x4FuNbMFyAKAZ7GYyrxwK",
+      "ruleBookExists": false,
+      "rulesIn": "validator code"
+    },
+    {
+      "name": "ember",
+      "program": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+      "integration": "8rXfxGEEc5tbcfr5UdcGqz8B7JNrVGRvxQkSk5Y8CaSV",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "AnCP9W9PLCN1QWsc39E9srbfHWk6d5KDJ3mDvztE5kiH",
+      "ruleBookExists": false,
+      "rulesIn": "validator code"
+    },
+    {
+      "name": "options",
+      "program": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V",
+      "integration": "6zxdWrVVQAwE8CBzCALPZwAa21V834hJFDFTB8Mecvmy",
+      "registered": true,
+      "enabled": true,
+      "validator": "6fND3vhtstp486iE6rsSNVUox3kcjNNRsSLAN7ZPs7th",
+      "ruleBook": "BcwKKXRmDtUL92d2WNko7Hx4L2mxmJzrof3CTpTG72xk",
+      "ruleBookExists": false,
+      "rulesIn": "validator code"
+    }
+  ],
+  "oracle": {
+    "priceBook": "EdSNPSVutkVEd1ie2vKNCuixd8ABB2ZxCyaqYC5WWpk2",
+    "priceBookSources": 23,
+    "phoenixMarketBook": "GzNuJBF6iseSeQ8Jx2ivBEAPNZuZJpqTK6ZT1edUJrD3",
+    "phoenixMarketBookExists": true
+  },
+  "options": {
+    "venue": {
+      "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy",
+      "exists": true
+    },
+    "escrow": {
+      "address": "M7fsv5hEiATjoUX4vVHiJ9DVA5KXqmETv2V635fPDng",
+      "exists": true
+    },
+    "buffer": {
+      "address": "TcJhoA2TLYjpPMLwGtXjq6G5TsdomvPgF3VVwaer1NE",
+      "exists": true
+    },
+    "treasury": {
+      "address": "Aq4gxvn79qgFcYSSMtz8zzdYmYtdnKtGBw3d1adtGyUp",
+      "exists": false
+    }
+  },
+  "vaultProgramConfig": {
+    "address": "FiyCkH6jbMkoq6ybhJWTxDKVoUULNgwcSWjZfz1M81y4",
+    "exists": true
+  },
+  "vaultShares": [
+    {
+      "symbol": "vbsol",
+      "shareMint": "zMv5AVEURXUVBNmTqvV7ecgXun4uRAq8m3JM13iW71B",
+      "vault": "BLeEcGjJnbGQyDBeTgckreKnKD87xFDDBFTfQYEyZ1j7",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 413,
+      "kind": "basis"
+    },
+    {
+      "symbol": "vbeth",
+      "shareMint": "6Xin8G4Lq9RPxEDc1NnZ4JAkqwLstnosbnu3AeQavVuZ",
+      "vault": "7PwzomohGgy1WQeDRaJQs31UQqhapJk67gCg4zoL7znv",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 413,
+      "kind": "basis"
+    },
+    {
+      "symbol": "vbbtc",
+      "shareMint": "7LgRZNY3XTLx95LL1YYz4q7cFLAwupwtEjYepBPvSJ1R",
+      "vault": "6qFcw8qCq2oxh1iqpYAKLw3Z7tUMj6APP4tNuHyosveZ",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 413,
+      "kind": "basis"
+    },
+    {
+      "symbol": "vbtsla",
+      "shareMint": "AzYyMurfA6r5hhBT2R294Zx6pMdeZfCYJ48AkcEnc43T",
+      "vault": "J23xTNSTgiWdVMgcDbQgJMRc5MWhQ4Q2TrcnbDwG8ejw",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 413,
+      "kind": "basis"
+    },
+    {
+      "symbol": "vgeth",
+      "shareMint": "ETJ6BcCauqaFTK6RoCfJTaFstPLs5eHRW1Gm8KJVfWro",
+      "vault": "3ebQy2CuEFVT1X75zGHhkBLKXyjaxyVzTKm6UiYUmcTg",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 397,
+      "kind": "gamma"
+    },
+    {
+      "symbol": "vgbtc",
+      "shareMint": "9p8REGL9azFNpzqXKQLUCsCtV4SzbdXhy69VEMq7WbTT",
+      "vault": "t42oZ99YjyDrpYbZREoVJcWAevBT3AkSpGoXR4BjC39",
+      "exists": true,
+      "owner": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+      "bytes": 397,
+      "kind": "gamma"
+    }
+  ],
+  "gammaVaults": {
+    "SOL": {
+      "vault": "CMS7a1zRUWwQnmRDLH9eSzjqZxntAzKsdHP3QcL5u5PT",
+      "shareMint": "25RZ7bMHj8Hic6o6or1tF8EbJSTdHbXZa1XpufdDEwnw",
+      "exists": true
+    },
+    "ETH": {
+      "vault": "3ebQy2CuEFVT1X75zGHhkBLKXyjaxyVzTKm6UiYUmcTg",
+      "shareMint": "ETJ6BcCauqaFTK6RoCfJTaFstPLs5eHRW1Gm8KJVfWro",
+      "exists": true
+    },
+    "BTC": {
+      "vault": "t42oZ99YjyDrpYbZREoVJcWAevBT3AkSpGoXR4BjC39",
+      "shareMint": "9p8REGL9azFNpzqXKQLUCsCtV4SzbdXhy69VEMq7WbTT",
+      "exists": true
+    }
+  },
+  "earnVault": {
+    "config": {
+      "address": "D3T7ApMAsdxRxeWi2H98PZsXG2w1rM93vHpGN9qYs4YB",
+      "exists": true
+    },
+    "markets": [
+      {
+        "title": "NE Patriots vs JAC Jaguars (JAC Jaguars)",
+        "market": {
+          "address": "HTX1g6exzFFHnoPypBCT3Xr7H7LFNom8jZhjZdo3PMZk",
+          "exists": false
+        },
+        "allowedMarket": {
+          "address": "Bh46oFv3b4UbFGUhekCRNAFhwFh7XAUTaJGhgBnHAmRS",
+          "exists": false
+        },
+        "pool": {
+          "address": "FbMkSiHJ1iqm8S8HWwLQwTJcB2hFesB5GdqtR7TH2hCx",
+          "exists": false
+        },
+        "yesShareMint": {
+          "address": "BB6JfRDMM6Jdgx42D5cek9pGMUDKFZJqT4mckkg4k9cU",
+          "exists": false
+        },
+        "noShareMint": {
+          "address": "8Urvb5vNNKWgLiY88DdA92FNEn62DaWTTvy46iNVZKLN",
+          "exists": false
+        }
+      },
+      {
+        "title": "Columbus vs Miami (Miami)",
+        "market": {
+          "address": "BpaizvwfmCCraJJpFvsSCxPXAigULktom9FoiKiYyJJf",
+          "exists": false
+        },
+        "allowedMarket": {
+          "address": "utYsi1shnYxAeSzAbpP3pMe5YY7pBtDALNaVjjbQfBn",
+          "exists": false
+        },
+        "pool": {
+          "address": "EsKw9hLbVRTNuvf1NRgCCAW7LDdeNAYBqutGmL7JyTy9",
+          "exists": false
+        },
+        "yesShareMint": {
+          "address": "HYJHRXLQMSywVoT4gNAu8yZRWHWRH4X6CY33R13ckv7Z",
+          "exists": false
+        },
+        "noShareMint": {
+          "address": "D3BYh4ZggQv4tkzUCJvy8hCUMuArbtSyiShbys2RGN7e",
+          "exists": false
+        }
+      },
+      {
+        "title": "Bitcoin 2026 Year-High (Above $99,999.99)",
+        "market": {
+          "address": "4jdharW9HB7FRB46qgkvy1aCyNXEAaLWzkCCx8vgbCV2",
+          "exists": true
+        },
+        "allowedMarket": {
+          "address": "6XuFVVdiDYWqRZfa361pGtH5kYYaP1X2NJMjNrw57spG",
+          "exists": false
+        },
+        "pool": {
+          "address": "GS9Z4paewcbsitLqDPXSj7gp8rQ6SmRTdXqQQK4m17t8",
+          "exists": false
+        },
+        "yesShareMint": {
+          "address": "5GotnvwVioocij9Yg9zyJdbZzEur57t5kGgjXzmpwsUA",
+          "exists": false
+        },
+        "noShareMint": {
+          "address": "BsZps961M8TLGzKoGB19MiGdDLTqmi3Bx2gpPTRDhmHt",
+          "exists": false
+        }
+      }
+    ]
+  }
+}

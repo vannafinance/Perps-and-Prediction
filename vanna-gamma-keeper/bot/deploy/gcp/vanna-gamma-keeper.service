@@ -1,0 +1,29 @@
+[Unit]
+Description=Vanna gamma vaults keeper (short calls on Vanna's options venue, long Phoenix perp at their delta)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=vanna
+Group=vanna
+WorkingDirectory=/opt/vanna-gamma-keeper
+Environment=NODE_ENV=production
+Environment=KEEPER_KEYPAIR=/etc/vanna-gamma-keeper/keeper.json
+Environment=KEEPER_STATE=/var/lib/vanna-gamma-keeper/state.json
+Environment=LOG_FORMAT=json
+EnvironmentFile=/etc/vanna-gamma-keeper/keeper.env
+ExecStart=/opt/vanna-gamma-keeper/node_modules/.bin/tsx bot/src/main.ts run
+Restart=always
+RestartSec=10
+# SIGTERM lets the tick in flight finish; a tick's transactions confirm within this.
+TimeoutStopSec=120
+StateDirectory=vanna-gamma-keeper
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

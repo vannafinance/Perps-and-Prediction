@@ -1,0 +1,6281 @@
+{
+  "address": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+  "metadata": {
+    "name": "vanna_hedging_vault",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Vanna hedging vaults: share vaults that hold an asset hedged on another venue: basis vaults hedged on Phoenix perpetuals, and gamma vaults writing calls on Vanna options against a Phoenix perp, one per asset (SOL, ETH, BTC)"
+  },
+  "instructions": [
+    {
+      "name": "cancel_gamma_withdrawal",
+      "discriminator": [
+        49,
+        44,
+        216,
+        145,
+        25,
+        106,
+        191,
+        129
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "gamma_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority"
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.share_mint",
+                "account": "GammaVault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "queue_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "gamma_vault.authority",
+                "account": "GammaVault"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.share_mint",
+                "account": "GammaVault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "request",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  105,
+                  116,
+                  104,
+                  100,
+                  114,
+                  97,
+                  119,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault"
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_gamma_withdrawal",
+      "docs": [
+        "Anyone: pays a queued withdrawal from idle USDC, to its holder."
+      ],
+      "discriminator": [
+        199,
+        111,
+        248,
+        108,
+        189,
+        110,
+        4,
+        18
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone: the payout goes to the holder."
+          ],
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "request",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  105,
+                  116,
+                  104,
+                  100,
+                  114,
+                  97,
+                  119,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.gamma_vault",
+                "account": "GammaCore"
+              },
+              {
+                "kind": "account",
+                "path": "request.user",
+                "account": "WithdrawalRequest"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user",
+          "writable": true,
+          "relations": [
+            "request"
+          ]
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "queue_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "core.authority",
+                "account": "GammaCore"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.share_mint",
+                "account": "GammaCore"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "create_gamma_vault",
+      "discriminator": [
+        146,
+        209,
+        110,
+        176,
+        106,
+        200,
+        11,
+        223
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset_mint",
+          "docs": [
+            "The asset the vault writes calls and holds the perp on: an SPL Token mint (the native mint for SOL), its seed."
+          ]
+        },
+        {
+          "name": "gamma_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault"
+              },
+              {
+                "kind": "arg",
+                "path": "authority_nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "share_mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  104,
+                  97,
+                  114,
+                  101,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "phoenix_mint"
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "vault_phoenix",
+          "writable": true
+        },
+        {
+          "name": "queue_shares",
+          "writable": true
+        },
+        {
+          "name": "trader_account",
+          "writable": true
+        },
+        {
+          "name": "phoenix_program",
+          "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+        },
+        {
+          "name": "log_authority",
+          "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+        },
+        {
+          "name": "global_config",
+          "writable": true,
+          "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+        },
+        {
+          "name": "orderbook"
+        },
+        {
+          "name": "spline_collection"
+        },
+        {
+          "name": "perp_asset_map"
+        },
+        {
+          "name": "options_program",
+          "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+        },
+        {
+          "name": "venue",
+          "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+        },
+        {
+          "name": "options_position",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market",
+          "type": {
+            "defined": {
+              "name": "MarketParams"
+            }
+          }
+        },
+        {
+          "name": "underlying",
+          "type": "u8"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "GammaParams"
+            }
+          }
+        },
+        {
+          "name": "authority_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_vault",
+      "discriminator": [
+        29,
+        237,
+        247,
+        208,
+        193,
+        82,
+        54,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset_mint"
+        },
+        {
+          "name": "basis_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  115,
+                  105,
+                  115,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "basis_vault"
+              },
+              {
+                "kind": "arg",
+                "path": "authority_nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "share_mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  104,
+                  97,
+                  114,
+                  101,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "basis_vault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "phoenix_mint"
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "vault_phoenix",
+          "writable": true
+        },
+        {
+          "name": "vault_asset",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "trader_account",
+          "writable": true
+        },
+        {
+          "name": "phoenix_program",
+          "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+        },
+        {
+          "name": "log_authority",
+          "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+        },
+        {
+          "name": "global_config",
+          "writable": true,
+          "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+        },
+        {
+          "name": "orderbook"
+        },
+        {
+          "name": "spline_collection"
+        },
+        {
+          "name": "perp_asset_map"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "asset_token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": {
+            "defined": {
+              "name": "VaultKind"
+            }
+          }
+        },
+        {
+          "name": "market",
+          "type": {
+            "defined": {
+              "name": "MarketParams"
+            }
+          }
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "VaultParams"
+            }
+          }
+        },
+        {
+          "name": "authority_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "deposit",
+      "discriminator": [
+        242,
+        35,
+        198,
+        137,
+        82,
+        225,
+        242,
+        182
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "basis_vault",
+              "docs": [
+                "A vault of this program: only `create_vault` makes one, at its asset's PDA, so the",
+                "owner and type checks are enough (re-deriving the PDA here would overflow the stack).",
+                "Writable for the keeper's daily rebalancing count."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "vault_asset",
+              "writable": true,
+              "optional": true
+            },
+            {
+              "name": "asset_mint"
+            },
+            {
+              "name": "asset_token_program"
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true
+        },
+        {
+          "name": "user_usdc",
+          "docs": [
+            "The user's USDC: deposits are USDC only."
+          ],
+          "writable": true
+        },
+        {
+          "name": "swap_program"
+        },
+        {
+          "name": "vault_wsol",
+          "docs": [
+            "vault's swap."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "usdc_amount",
+          "type": "u64"
+        },
+        {
+          "name": "min_shares",
+          "type": "u64"
+        },
+        {
+          "name": "route",
+          "type": {
+            "defined": {
+              "name": "SwapRoute"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "exit_in_kind",
+      "docs": [
+        "Anyone holding shares, while the vault has no position on Phoenix: their part of the",
+        "vault in kind, with no price needed (Phoenix delisted the market, or its views fail)."
+      ],
+      "discriminator": [
+        220,
+        247,
+        232,
+        71,
+        21,
+        26,
+        221,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "basis_vault",
+              "docs": [
+                "A vault of this program: only `create_vault` makes one, at its asset's PDA, so the",
+                "owner and type checks are enough (re-deriving the PDA here would overflow the stack).",
+                "Writable for the keeper's daily rebalancing count."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "vault_asset",
+              "writable": true,
+              "optional": true
+            },
+            {
+              "name": "asset_mint"
+            },
+            {
+              "name": "asset_token_program"
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.share_mint",
+                "account": "VaultCore"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "user_asset",
+          "docs": [
+            "The leaver's asset account (spot vaults): their part of the tokens comes here."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "shares",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_add_call_collateral",
+      "discriminator": [
+        202,
+        32,
+        53,
+        34,
+        233,
+        17,
+        129,
+        11
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gamma_vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority"
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "options_position",
+          "writable": true
+        },
+        {
+          "name": "options",
+          "accounts": [
+            {
+              "name": "options_program",
+              "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+            },
+            {
+              "name": "venue",
+              "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+            },
+            {
+              "name": "price_update"
+            }
+          ]
+        },
+        {
+          "name": "series"
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_cancel_order",
+      "discriminator": [
+        85,
+        100,
+        235,
+        46,
+        163,
+        186,
+        209,
+        129
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gamma_vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority"
+        },
+        {
+          "name": "options_program",
+          "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+        },
+        {
+          "name": "options_position",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "intent_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_cover_calls",
+      "discriminator": [
+        44,
+        231,
+        96,
+        129,
+        135,
+        153,
+        161,
+        118
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gamma_vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority"
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "options_position",
+          "writable": true
+        },
+        {
+          "name": "options",
+          "accounts": [
+            {
+              "name": "options_program",
+              "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+            },
+            {
+              "name": "venue",
+              "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+            },
+            {
+              "name": "price_update"
+            }
+          ]
+        },
+        {
+          "name": "series"
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "max_usdc",
+          "type": "u64"
+        },
+        {
+          "name": "ttl_secs",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "gamma_deposit",
+      "discriminator": [
+        171,
+        12,
+        243,
+        58,
+        146,
+        16,
+        224,
+        232
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "usdc_amount",
+          "type": "u64"
+        },
+        {
+          "name": "min_shares",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_exit_pro_rata",
+      "docs": [
+        "Anyone holding shares, while the vault holds nothing on either venue: their part of its USDC, no price needed."
+      ],
+      "discriminator": [
+        101,
+        229,
+        14,
+        191,
+        65,
+        206,
+        123,
+        226
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.share_mint",
+                "account": "GammaCore"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "shares",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_hedge",
+      "discriminator": [
+        7,
+        71,
+        218,
+        18,
+        106,
+        66,
+        89,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "buy",
+          "type": "bool"
+        },
+        {
+          "name": "lots",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_move_margin",
+      "discriminator": [
+        145,
+        57,
+        35,
+        223,
+        52,
+        194,
+        158,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "into_phoenix",
+          "type": "bool"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_withdraw",
+      "discriminator": [
+        81,
+        218,
+        245,
+        108,
+        65,
+        65,
+        131,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.share_mint",
+                "account": "GammaCore"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "shares",
+          "type": "u64"
+        },
+        {
+          "name": "min_usdc_out",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "gamma_write_calls",
+      "discriminator": [
+        72,
+        181,
+        209,
+        169,
+        236,
+        41,
+        154,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "gamma_vault",
+              "docs": [
+                "A gamma vault of this program: only `create_gamma_vault` makes one, at its asset's PDA, so the owner and type",
+                "checks are enough. Writable for the queue count and the keeper's perp bucket."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            },
+            {
+              "name": "options_position",
+              "writable": true
+            },
+            {
+              "name": "options",
+              "accounts": [
+                {
+                  "name": "options_program",
+                  "address": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+                },
+                {
+                  "name": "venue",
+                  "address": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+                },
+                {
+                  "name": "price_update"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "series"
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "min_usdc",
+          "type": "u64"
+        },
+        {
+          "name": "collateral",
+          "type": "u64"
+        },
+        {
+          "name": "ttl_secs",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "The program's upgrade authority: whoever deployed it, so nobody can take the admin role",
+            "by initializing a fresh deployment first."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "phoenix_mint",
+          "docs": [
+            "Phoenix's collateral token (PhUSD)."
+          ]
+        },
+        {
+          "name": "perp_asset_map"
+        },
+        {
+          "name": "withdraw_queue"
+        },
+        {
+          "name": "global_vault"
+        },
+        {
+          "name": "phoenix_global_config",
+          "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "swap_program",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "rebalance",
+      "discriminator": [
+        108,
+        158,
+        77,
+        9,
+        210,
+        52,
+        88,
+        62
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "basis_vault",
+              "docs": [
+                "A vault of this program: only `create_vault` makes one, at its asset's PDA, so the",
+                "owner and type checks are enough (re-deriving the PDA here would overflow the stack).",
+                "Writable for the keeper's daily rebalancing count."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "vault_asset",
+              "writable": true,
+              "optional": true
+            },
+            {
+              "name": "asset_mint"
+            },
+            {
+              "name": "asset_token_program"
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            }
+          ]
+        },
+        {
+          "name": "keeper_asset",
+          "docs": [
+            "The keeper's asset tokens (spot vaults); the SOL vault swaps lamports with `keeper`."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "keeper_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "buy_asset",
+          "type": "bool"
+        },
+        {
+          "name": "asset_amount",
+          "type": "u64"
+        },
+        {
+          "name": "usdc_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "request_gamma_withdrawal",
+      "discriminator": [
+        167,
+        179,
+        189,
+        2,
+        248,
+        5,
+        227,
+        68
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "gamma_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.share_mint",
+                "account": "GammaVault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "queue_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "gamma_vault.authority",
+                "account": "GammaVault"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.share_mint",
+                "account": "GammaVault"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "request",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  119,
+                  105,
+                  116,
+                  104,
+                  100,
+                  114,
+                  97,
+                  119,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault"
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "shares",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_config",
+      "discriminator": [
+        108,
+        158,
+        154,
+        175,
+        212,
+        98,
+        52,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "admin",
+          "type": "pubkey"
+        },
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "swap_program",
+          "type": "pubkey"
+        },
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_deposits_open",
+      "docs": [
+        "The keeper's funding guard (or the admin): open or close a vault's deposits."
+      ],
+      "discriminator": [
+        91,
+        221,
+        147,
+        146,
+        85,
+        176,
+        56,
+        189
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "The keeper or the admin."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "basis_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  115,
+                  105,
+                  115,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "basis_vault.asset_mint",
+                "account": "BasisVault"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "open",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_gamma_deposits_open",
+      "docs": [
+        "The keeper (or the admin): open or close a gamma vault's deposits."
+      ],
+      "discriminator": [
+        103,
+        106,
+        97,
+        166,
+        23,
+        172,
+        52,
+        27
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "The keeper or the admin."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gamma_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "open",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "sync_phoenix_accounts",
+      "docs": [
+        "Anyone: follow Phoenix if it moves its perp asset map, withdraw queue or token vault."
+      ],
+      "discriminator": [
+        244,
+        19,
+        26,
+        24,
+        47,
+        132,
+        255,
+        207
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "phoenix_global_config",
+          "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "update_gamma_vault",
+      "discriminator": [
+        170,
+        203,
+        46,
+        25,
+        28,
+        93,
+        215,
+        76
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "gamma_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  109,
+                  97,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "gamma_vault.asset_mint",
+                "account": "GammaVault"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "GammaParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "update_vault",
+      "discriminator": [
+        67,
+        229,
+        185,
+        188,
+        226,
+        11,
+        210,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "basis_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  115,
+                  105,
+                  115,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "basis_vault.asset_mint",
+                "account": "BasisVault"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "VaultParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "docs": [
+            "Gets back the rent of the wrapped-SOL account the SOL vault sells through."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "core",
+          "accounts": [
+            {
+              "name": "config",
+              "pda": {
+                "seeds": [
+                  {
+                    "kind": "const",
+                    "value": [
+                      99,
+                      111,
+                      110,
+                      102,
+                      105,
+                      103
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "basis_vault",
+              "docs": [
+                "A vault of this program: only `create_vault` makes one, at its asset's PDA, so the",
+                "owner and type checks are enough (re-deriving the PDA here would overflow the stack).",
+                "Writable for the keeper's daily rebalancing count."
+              ],
+              "writable": true
+            },
+            {
+              "name": "authority",
+              "writable": true
+            },
+            {
+              "name": "share_mint",
+              "writable": true
+            },
+            {
+              "name": "usdc_mint"
+            },
+            {
+              "name": "phoenix_mint",
+              "writable": true
+            },
+            {
+              "name": "vault_usdc",
+              "writable": true
+            },
+            {
+              "name": "vault_phoenix",
+              "writable": true
+            },
+            {
+              "name": "vault_asset",
+              "writable": true,
+              "optional": true
+            },
+            {
+              "name": "asset_mint"
+            },
+            {
+              "name": "asset_token_program"
+            },
+            {
+              "name": "trader_account",
+              "writable": true
+            },
+            {
+              "name": "phoenix",
+              "accounts": [
+                {
+                  "name": "phoenix_program",
+                  "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+                },
+                {
+                  "name": "log_authority",
+                  "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+                },
+                {
+                  "name": "global_config",
+                  "writable": true,
+                  "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+                },
+                {
+                  "name": "hawkeye_program",
+                  "address": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj"
+                },
+                {
+                  "name": "ember_program",
+                  "address": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
+                },
+                {
+                  "name": "ember_state"
+                },
+                {
+                  "name": "ember_vault",
+                  "writable": true
+                }
+              ]
+            },
+            {
+              "name": "perp_asset_map",
+              "writable": true
+            },
+            {
+              "name": "orderbook",
+              "writable": true
+            },
+            {
+              "name": "spline_collection",
+              "writable": true
+            },
+            {
+              "name": "withdraw_queue",
+              "writable": true
+            },
+            {
+              "name": "global_vault",
+              "writable": true
+            }
+          ]
+        },
+        {
+          "name": "user_shares",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "core.share_mint",
+                "account": "VaultCore"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "user_usdc",
+          "docs": [
+            "Receives the payout: withdrawals are USDC only."
+          ],
+          "writable": true
+        },
+        {
+          "name": "swap_program",
+          "optional": true
+        },
+        {
+          "name": "vault_wsol",
+          "docs": [
+            "vault's swap."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "user_asset",
+          "docs": [
+            "The leaver's asset account, for a spot-vault exit paid in kind: with no route, the",
+            "leaver's part of the tokens comes here instead of being sold (B-07)."
+          ],
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "gti",
+          "type": "u8"
+        },
+        {
+          "name": "atb",
+          "type": "u8"
+        },
+        {
+          "name": "shares",
+          "type": "u64"
+        },
+        {
+          "name": "min_usdc_out",
+          "type": "u64"
+        },
+        {
+          "name": "route",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "SwapRoute"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "BasisVault",
+      "discriminator": [
+        123,
+        245,
+        72,
+        41,
+        28,
+        175,
+        157,
+        209
+      ]
+    },
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "GammaVault",
+      "discriminator": [
+        22,
+        140,
+        179,
+        162,
+        133,
+        167,
+        159,
+        210
+      ]
+    },
+    {
+      "name": "WithdrawalRequest",
+      "discriminator": [
+        242,
+        88,
+        147,
+        173,
+        182,
+        62,
+        229,
+        193
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "CallCollateralAdded",
+      "discriminator": [
+        249,
+        12,
+        178,
+        239,
+        118,
+        84,
+        5,
+        130
+      ]
+    },
+    {
+      "name": "CallsCovered",
+      "discriminator": [
+        167,
+        197,
+        49,
+        224,
+        14,
+        139,
+        80,
+        21
+      ]
+    },
+    {
+      "name": "CallsWritten",
+      "discriminator": [
+        204,
+        155,
+        32,
+        56,
+        85,
+        231,
+        25,
+        202
+      ]
+    },
+    {
+      "name": "ConfigSet",
+      "discriminator": [
+        15,
+        104,
+        59,
+        16,
+        236,
+        241,
+        8,
+        6
+      ]
+    },
+    {
+      "name": "Deposited",
+      "discriminator": [
+        111,
+        141,
+        26,
+        45,
+        161,
+        35,
+        100,
+        57
+      ]
+    },
+    {
+      "name": "DepositsSet",
+      "discriminator": [
+        128,
+        53,
+        43,
+        162,
+        119,
+        135,
+        44,
+        22
+      ]
+    },
+    {
+      "name": "GammaDeposited",
+      "discriminator": [
+        37,
+        251,
+        22,
+        202,
+        48,
+        153,
+        142,
+        65
+      ]
+    },
+    {
+      "name": "GammaDepositsSet",
+      "discriminator": [
+        240,
+        211,
+        181,
+        88,
+        28,
+        191,
+        8,
+        195
+      ]
+    },
+    {
+      "name": "GammaVaultCreated",
+      "discriminator": [
+        203,
+        100,
+        208,
+        197,
+        69,
+        135,
+        175,
+        214
+      ]
+    },
+    {
+      "name": "GammaVaultUpdated",
+      "discriminator": [
+        181,
+        18,
+        198,
+        227,
+        124,
+        35,
+        177,
+        105
+      ]
+    },
+    {
+      "name": "GammaWithdrawn",
+      "discriminator": [
+        36,
+        120,
+        18,
+        73,
+        67,
+        224,
+        211,
+        58
+      ]
+    },
+    {
+      "name": "PerpHedged",
+      "discriminator": [
+        110,
+        238,
+        86,
+        163,
+        179,
+        193,
+        87,
+        157
+      ]
+    },
+    {
+      "name": "PhoenixMarginMoved",
+      "discriminator": [
+        131,
+        89,
+        227,
+        77,
+        45,
+        69,
+        77,
+        120
+      ]
+    },
+    {
+      "name": "Rebalanced",
+      "discriminator": [
+        74,
+        101,
+        57,
+        244,
+        181,
+        179,
+        52,
+        182
+      ]
+    },
+    {
+      "name": "Swapped",
+      "discriminator": [
+        217,
+        52,
+        52,
+        83,
+        147,
+        135,
+        96,
+        109
+      ]
+    },
+    {
+      "name": "VaultCreated",
+      "discriminator": [
+        117,
+        25,
+        120,
+        254,
+        75,
+        236,
+        78,
+        115
+      ]
+    },
+    {
+      "name": "VaultUpdated",
+      "discriminator": [
+        93,
+        187,
+        145,
+        216,
+        134,
+        201,
+        3,
+        105
+      ]
+    },
+    {
+      "name": "WithdrawalCancelled",
+      "discriminator": [
+        119,
+        175,
+        207,
+        80,
+        186,
+        237,
+        229,
+        9
+      ]
+    },
+    {
+      "name": "WithdrawalQueued",
+      "discriminator": [
+        116,
+        223,
+        187,
+        38,
+        197,
+        80,
+        19,
+        250
+      ]
+    },
+    {
+      "name": "Withdrawn",
+      "discriminator": [
+        20,
+        89,
+        223,
+        198,
+        194,
+        124,
+        219,
+        13
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Signer is not allowed to do this"
+    },
+    {
+      "code": 6001,
+      "name": "Paused",
+      "msg": "The protocol is paused"
+    },
+    {
+      "code": 6002,
+      "name": "DepositsClosed",
+      "msg": "Deposits into this vault are closed"
+    },
+    {
+      "code": 6003,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6004,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    },
+    {
+      "code": 6005,
+      "name": "DivisionByZero",
+      "msg": "Division by zero"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidMint",
+      "msg": "Mint does not match the vault"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidTokenAccount",
+      "msg": "Token account does not match the vault"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidPhoenixAccount",
+      "msg": "Phoenix account does not match the vault"
+    },
+    {
+      "code": 6009,
+      "name": "MissingPhoenixAccounts",
+      "msg": "Phoenix trader index accounts are missing"
+    },
+    {
+      "code": 6010,
+      "name": "PhoenixInstruction",
+      "msg": "Phoenix instruction could not be built or read"
+    },
+    {
+      "code": 6011,
+      "name": "InvalidPrice",
+      "msg": "Phoenix returned an unusable price"
+    },
+    {
+      "code": 6012,
+      "name": "MaxPositionReached",
+      "msg": "The vault's position would pass its cap"
+    },
+    {
+      "code": 6013,
+      "name": "OpenInterestShareReached",
+      "msg": "The vault's short would pass its share of the market's open interest"
+    },
+    {
+      "code": 6014,
+      "name": "DepositTooLarge",
+      "msg": "The deposit is larger than the vault takes at once"
+    },
+    {
+      "code": 6015,
+      "name": "VaultInsolvent",
+      "msg": "The vault owes more than it holds: deposits would pay its debt"
+    },
+    {
+      "code": 6016,
+      "name": "RebalanceLimitReached",
+      "msg": "The keeper's rebalancing would pass its daily limit"
+    },
+    {
+      "code": 6017,
+      "name": "UnsupportedRoute",
+      "msg": "The swap route is not a Jupiter route the vault can size"
+    },
+    {
+      "code": 6018,
+      "name": "MarginTooThin",
+      "msg": "The vault's margin would fall below its target"
+    },
+    {
+      "code": 6019,
+      "name": "SharesTooLow",
+      "msg": "Fewer shares than the minimum"
+    },
+    {
+      "code": 6020,
+      "name": "PayoutTooLow",
+      "msg": "Payout is below the minimum"
+    },
+    {
+      "code": 6021,
+      "name": "NothingDeposited",
+      "msg": "The deposit added no value"
+    },
+    {
+      "code": 6022,
+      "name": "NothingToWithdraw",
+      "msg": "Phoenix lets nothing leave the vault right now"
+    },
+    {
+      "code": 6023,
+      "name": "NotEnoughShares",
+      "msg": "Not enough shares"
+    },
+    {
+      "code": 6024,
+      "name": "PriceOutOfBand",
+      "msg": "Trade price is outside the allowed band around the mark price"
+    },
+    {
+      "code": 6025,
+      "name": "WrongVaultKind",
+      "msg": "This vault kind does not take this account"
+    },
+    {
+      "code": 6026,
+      "name": "InvalidSwapAccounts",
+      "msg": "Swap accounts are missing or wrong"
+    },
+    {
+      "code": 6027,
+      "name": "SwapNotNeeded",
+      "msg": "This deposit or withdrawal needs no swap"
+    },
+    {
+      "code": 6028,
+      "name": "SwapAmountOff",
+      "msg": "The swap did not spend the planned amount"
+    },
+    {
+      "code": 6029,
+      "name": "SwapPriceTooLow",
+      "msg": "The swap paid less than the mark price allows"
+    },
+    {
+      "code": 6030,
+      "name": "SwapMovedVaultFunds",
+      "msg": "The swap touched vault funds it was not given"
+    },
+    {
+      "code": 6031,
+      "name": "InvalidParameter",
+      "msg": "Invalid parameter"
+    },
+    {
+      "code": 6032,
+      "name": "SwapPriceTooHigh",
+      "msg": "The swap filled so far above the mark that the mark is not the asset's price now"
+    },
+    {
+      "code": 6033,
+      "name": "PhoenixDepositCooldown",
+      "msg": "Phoenix's deposit cooldown is on: a deposit would hold every holder's USDC exit"
+    },
+    {
+      "code": 6034,
+      "name": "PositionOpen",
+      "msg": "The vault holds a position on Phoenix: use withdraw"
+    },
+    {
+      "code": 6035,
+      "name": "OptionMarkStale",
+      "msg": "An option leg has no fresh mark, or waits for settlement: the vault cannot be priced now"
+    },
+    {
+      "code": 6036,
+      "name": "NotEnoughIdle",
+      "msg": "The vault's idle USDC cannot pay this now: queue the withdrawal"
+    },
+    {
+      "code": 6037,
+      "name": "SeriesNotAllowed",
+      "msg": "The series is not a call on the vault's asset within its strike and expiry limits"
+    },
+    {
+      "code": 6038,
+      "name": "TooManyCalls",
+      "msg": "The vault would write more calls than its cap"
+    },
+    {
+      "code": 6039,
+      "name": "TooManySeries",
+      "msg": "The vault would hold more option series than it may"
+    },
+    {
+      "code": 6040,
+      "name": "PremiumTooLow",
+      "msg": "The premium is below the vault's floor"
+    },
+    {
+      "code": 6041,
+      "name": "CollateralTooLow",
+      "msg": "The collateral is below what the vault keeps per call"
+    },
+    {
+      "code": 6042,
+      "name": "PerpOutOfRange",
+      "msg": "The perp long would pass the calls the vault has written, or turn short"
+    },
+    {
+      "code": 6043,
+      "name": "InvalidOptionsAccount",
+      "msg": "Account is not the options venue's, or not the vault's position, series or price feed there"
+    },
+    {
+      "code": 6044,
+      "name": "UnexpectedOptionLeg",
+      "msg": "The vault holds an option leg it never opens"
+    },
+    {
+      "code": 6045,
+      "name": "NavCapReached",
+      "msg": "The deposit would take the vault past its cap"
+    },
+    {
+      "code": 6046,
+      "name": "BeyondCollateral",
+      "msg": "A written call costs the vault at most the collateral behind it: no more is paid to buy it back or added to it"
+    }
+  ],
+  "types": [
+    {
+      "name": "BasisVault",
+      "docs": [
+        "One vault per asset. Depositors get the vault's shares; the vault holds the asset and an",
+        "equal short on Phoenix, so its value is flat in USD and it earns the funding longs pay",
+        "shorts. The share price is the vault's NAV over its supply. Phoenix fills market orders",
+        "in the same instruction, so every deposit and withdrawal settles at once and is priced",
+        "from the NAV before and after its own trade: each user carries their own trading cost."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "VaultKind"
+              }
+            }
+          },
+          {
+            "name": "asset_mint",
+            "docs": [
+              "The asset; the native mint for the SOL vault."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_decimals",
+            "type": "u8"
+          },
+          {
+            "name": "asset_token_program",
+            "docs": [
+              "The asset's token program: always SPL Token (`create_vault` takes no other). The oracle reads it here."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "share_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_account",
+            "docs": [
+              "The authority's token accounts; `asset_account` is unset for the SOL vault."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "phoenix_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_id",
+            "docs": [
+              "The Phoenix market the vault shorts."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "orderbook",
+            "type": "pubkey"
+          },
+          {
+            "name": "spline_collection",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_lot_decimals",
+            "docs": [
+              "Base lots per whole asset are `10^base_lot_decimals`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "tick_size",
+            "docs": [
+              "Quote lots per base lot per price tick."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_position_usd",
+            "docs": [
+              "Max short notional (USD, 6 dp)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_asset_units",
+            "docs": [
+              "Max asset the vault holds, in its smallest units. For the SOL vault this stays under",
+              "the native SOL Phoenix counts as collateral per trader (500 SOL on mainnet)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_oi_share_bps",
+            "docs": [
+              "Max share of the Phoenix market's open interest the vault's short may be, in bps.",
+              "Shorts earn funding only while longs outweigh them; a vault that is most of the short",
+              "side pushes funding against itself."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_deposit_usd",
+            "docs": [
+              "Max value a single deposit may add (USD, 6 dp): large deposits come in parts the",
+              "order book can take."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "slippage_bps",
+            "docs": [
+              "Price band around Phoenix's mark price for the vault's orders and users' swaps."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "keeper_band_bps",
+            "docs": [
+              "The keeper's own, tighter band for `rebalance`, where the keeper is the vault's",
+              "counterparty."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_rebalance_usd",
+            "docs": [
+              "Max value the keeper may rebalance per `REBALANCE_WINDOW_SECONDS` (USD, 6 dp): what a",
+              "stolen keeper key could cost the vault is at most the band on this."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "rebalance_window_start",
+            "docs": [
+              "The keeper's volume bucket: `rebalance_window_usd` was in use at",
+              "`rebalance_window_start`, and it drains at `max_rebalance_usd` per",
+              "`REBALANCE_WINDOW_SECONDS` since."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "rebalance_window_usd",
+            "type": "u64"
+          },
+          {
+            "name": "margin_bps",
+            "docs": [
+              "Phoenix effective collateral the vault keeps per dollar of short, in bps. Deposits",
+              "and reinvesting may not take the vault below it."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "target_margin_bps",
+            "docs": [
+              "USDC margin a deposit keeps per dollar of asset it buys, in bps: 10,000 (1x) splits a",
+              "deposit half asset, half USDC. 0 for the SOL vault, whose SOL is its own margin."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "deposits_open",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "authority_nonce",
+            "docs": [
+              "Part of the authority's address, picked by the admin at `create_vault` (little-endian",
+              "u64), so nobody can claim the vault's Phoenix trader before the vault exists."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "authority_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CallCollateralAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "series",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CallsCovered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "series",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "max_usdc",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CallsWritten",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "series",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "min_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "collateral",
+            "type": "u64"
+          },
+          {
+            "name": "spot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Config",
+      "docs": [
+        "Protocol-wide roles and the Phoenix accounts every vault shares."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "docs": [
+              "The bot that reinvests funding and keeps each vault's margin near its target."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "phoenix_mint",
+            "docs": [
+              "Phoenix's collateral token (PhUSD), minted 1:1 for USDC by Ember."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "perp_asset_map",
+            "type": "pubkey"
+          },
+          {
+            "name": "withdraw_queue",
+            "type": "pubkey"
+          },
+          {
+            "name": "global_vault",
+            "docs": [
+              "Phoenix's token vault for `phoenix_mint`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "swap_program",
+            "docs": [
+              "The swap venue every deposit buys the asset through and every withdrawal sells it",
+              "through: Jupiter v6. The default key turns swaps off, which stops deposits and every",
+              "withdrawal that has asset to sell."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConfigSet",
+      "docs": [
+        "The admin changed the roles, the swap venue or the pause."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "swap_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Deposited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_amount",
+            "type": "u64"
+          },
+          {
+            "name": "asset_bought",
+            "docs": [
+              "The asset the deposit's USDC bought."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "value_usd",
+            "docs": [
+              "Value the deposit added after its own trade (USD, 6 dp)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "nav_before_usd",
+            "type": "u64"
+          },
+          {
+            "name": "position_lots",
+            "docs": [
+              "The vault's position after the deposit, in base lots; negative is short."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DepositsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "open",
+            "type": "bool"
+          },
+          {
+            "name": "by",
+            "docs": [
+              "The keeper or the admin."
+            ],
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaDeposited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_amount",
+            "type": "u64"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "nav_usd",
+            "docs": [
+              "The vault's value a deposit is priced at (USD, 6 dp): calls at the venue's mark."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaDepositsSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "open",
+            "type": "bool"
+          },
+          {
+            "name": "by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaParams",
+      "docs": [
+        "A gamma vault's settings: the admin's caps on what the keeper may do with the vault's money. Each is checked on",
+        "chain, so a stolen keeper key can only trade within them."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "max_calls",
+            "docs": [
+              "Most calls the vault may have written or be writing at once, in contracts (6 dp: 1,000,000 is one whole",
+              "asset)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "call_collateral_bps",
+            "docs": [
+              "USDC each written call keeps as collateral, in bps of spot: 4,000 posts $1,400 a call at $3,500, against the",
+              "venue's 25% minimum, so a rally has room before the venue's 15% maintenance line."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "min_strike_bps",
+            "docs": [
+              "A call's strike must be this far above spot at least and at most, in bps: out of the money, near 0.33 delta."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_strike_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_expiry_secs",
+            "docs": [
+              "Latest expiry a call may have, in seconds from now: a weekly roll."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "min_premium_bps",
+            "docs": [
+              "Least premium a write may accept, in bps of spot per contract."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "option_band_bps",
+            "docs": [
+              "Most the keeper may offer to buy a call back, in bps above the venue's fresh mark."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "min_idle_bps",
+            "docs": [
+              "Idle USDC the vault keeps for instant withdrawals, in bps of its value: writing calls and funding Phoenix may",
+              "not take it below this (on top of what queued withdrawals are owed)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_deposit_usd",
+            "docs": [
+              "Most one deposit may add, and most the vault may be worth after a deposit (USD, 6 dp)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_nav_usd",
+            "type": "u64"
+          },
+          {
+            "name": "keeper_band_bps",
+            "docs": [
+              "The keeper's band around Phoenix's mark for the long perp, and the perp volume it may add per day (USD, 6 dp)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_rebalance_usd",
+            "type": "u64"
+          },
+          {
+            "name": "margin_bps",
+            "docs": [
+              "Phoenix effective collateral the vault keeps per dollar of perp, in bps: growing the long and taking USDC out",
+              "of Phoenix may not take it below this."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "deposits_open",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaVault",
+      "docs": [
+        "One gamma vault per asset (SOL, ETH, BTC). Depositors get its shares for USDC, with no trade. The keeper writes",
+        "out-of-the-money weekly calls on Vanna's options venue (`vanna_options`) and holds a long perp on Phoenix against",
+        "them (about one perp for three calls): short gamma, paid by the premiums. The vault never holds the asset itself.",
+        "",
+        "What a share is worth is the vault's value over its supply: its idle USDC, its Phoenix account and its options",
+        "position (escrowed USDC and the calls' collateral, less what buying the calls back would cost). Vanna's oracle reads",
+        "this account at fixed offsets (`vanna_oracle::gamma`), so a field is only ever added at the end."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset_mint",
+            "docs": [
+              "The asset the calls and the perp are on; the vault's seed. Never held."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "share_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority",
+            "docs": [
+              "The data-less authority PDA: the Phoenix trader, the options position's owner, the share mint's authority."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_account",
+            "docs": [
+              "The authority's USDC account: the vault's idle cash, where every options payout lands."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "phoenix_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "options_position",
+            "docs": [
+              "The authority's position on the options venue."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "underlying",
+            "docs": [
+              "The asset's index on the options venue (its Pyth feed there)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "asset_id",
+            "docs": [
+              "The Phoenix market of the long perp."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "orderbook",
+            "type": "pubkey"
+          },
+          {
+            "name": "spline_collection",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_lot_decimals",
+            "type": "u8"
+          },
+          {
+            "name": "tick_size",
+            "type": "u64"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "GammaParams"
+              }
+            }
+          },
+          {
+            "name": "rebalance_window_start",
+            "docs": [
+              "The keeper's perp volume bucket, as `BasisVault`'s."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "rebalance_window_usd",
+            "type": "u64"
+          },
+          {
+            "name": "queued_shares",
+            "docs": [
+              "Shares waiting in the withdrawal queue: held in the authority's share account until paid."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "authority_nonce",
+            "type": {
+              "array": [
+                "u8",
+                8
+              ]
+            }
+          },
+          {
+            "name": "authority_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaVaultCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "share_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "options_position",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_id",
+            "type": "u32"
+          },
+          {
+            "name": "underlying",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaVaultUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "GammaParams"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GammaWithdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "usdc_out",
+            "type": "u64"
+          },
+          {
+            "name": "nav_usd",
+            "docs": [
+              "The vault's value a withdrawal is priced at (USD, 6 dp): calls at what buying them back would cost."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "queued",
+            "docs": [
+              "True when a queued withdrawal was paid."
+            ],
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketParams",
+      "docs": [
+        "The Phoenix market a vault shorts: its asset id and lot and tick sizes."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset_id",
+            "type": "u32"
+          },
+          {
+            "name": "base_lot_decimals",
+            "type": "u8"
+          },
+          {
+            "name": "tick_size",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpHedged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "docs": [
+              "Base lots bought (positive) or sold (negative)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "position_lots",
+            "type": "i64"
+          },
+          {
+            "name": "call_lots",
+            "docs": [
+              "The written calls, in base lots, the long may reach."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PhoenixMarginMoved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "into_phoenix",
+            "docs": [
+              "True when idle USDC went into Phoenix."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rebalanced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "buy_asset",
+            "docs": [
+              "True when funding USDC was reinvested into the asset."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "asset_amount",
+            "type": "u64"
+          },
+          {
+            "name": "usdc_amount",
+            "type": "u64"
+          },
+          {
+            "name": "nav_before_usd",
+            "type": "u64"
+          },
+          {
+            "name": "nav_after_usd",
+            "type": "u64"
+          },
+          {
+            "name": "position_lots",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SwapRoute",
+      "docs": [
+        "A venue instruction built off-chain for the vault authority."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "accounts",
+            "docs": [
+              "How many `remaining_accounts` after Phoenix's index accounts the route takes."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Swapped",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "sold_usdc",
+            "docs": [
+              "True when the vault sold USDC for the asset."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "spent",
+            "type": "u64"
+          },
+          {
+            "name": "received",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "share_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "asset_id",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultKind",
+      "docs": [
+        "How a vault holds the asset it hedges."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "NativeSol"
+          },
+          {
+            "name": "Spot"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultParams",
+      "docs": [
+        "A vault's caps and trading settings; see `BasisVault` for each."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "max_position_usd",
+            "type": "u64"
+          },
+          {
+            "name": "max_asset_units",
+            "type": "u64"
+          },
+          {
+            "name": "max_oi_share_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_deposit_usd",
+            "type": "u64"
+          },
+          {
+            "name": "slippage_bps",
+            "type": "u16"
+          },
+          {
+            "name": "keeper_band_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_rebalance_usd",
+            "type": "u64"
+          },
+          {
+            "name": "margin_bps",
+            "type": "u16"
+          },
+          {
+            "name": "target_margin_bps",
+            "type": "u16"
+          },
+          {
+            "name": "deposits_open",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultUpdated",
+      "docs": [
+        "The admin changed a vault's caps and trading settings."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "VaultParams"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "WithdrawalCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WithdrawalQueued",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "queued_shares",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WithdrawalRequest",
+      "docs": [
+        "A holder's withdrawal waiting for cash: their shares sit in the vault authority's share account, still part of",
+        "the supply and still carrying the vault's gains and losses, until anyone pays them at the vault's value then."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gamma_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "requested_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Withdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "basis_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "shares",
+            "type": "u64"
+          },
+          {
+            "name": "payout_usd",
+            "docs": [
+              "What left the vault for the burned shares, at the mark price."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "asset_sold",
+            "docs": [
+              "The leaver's part of the asset, sold for USDC."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "usdc_out",
+            "docs": [
+              "The USDC the leaver received."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "position_lots",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "AUTHORITY_SEED",
+      "docs": [
+        "Data-less PDA of a vault: the Phoenix trader authority, owner of the vault's token",
+        "accounts and the share mint's mint authority."
+      ],
+      "type": "bytes",
+      "value": "[97, 117, 116, 104, 111, 114, 105, 116, 121]"
+    },
+    {
+      "name": "BASIS_VAULT_SEED",
+      "type": "bytes",
+      "value": "[98, 97, 115, 105, 115, 95, 118, 97, 117, 108, 116]"
+    },
+    {
+      "name": "CONFIG_SEED",
+      "type": "bytes",
+      "value": "[99, 111, 110, 102, 105, 103]"
+    },
+    {
+      "name": "GAMMA_VAULT_SEED",
+      "type": "bytes",
+      "value": "[103, 97, 109, 109, 97, 95, 118, 97, 117, 108, 116]"
+    },
+    {
+      "name": "JUPITER_PROGRAM_ID",
+      "docs": [
+        "The only swap venue the vault authority will sign for: Jupiter v6."
+      ],
+      "type": "pubkey",
+      "value": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+    },
+    {
+      "name": "MAX_CALL_COLLATERAL_BPS",
+      "type": "u16",
+      "value": "10000"
+    },
+    {
+      "name": "MAX_GAMMA_EXPIRY_SECS",
+      "type": "u32",
+      "value": "691200"
+    },
+    {
+      "name": "MAX_KEEPER_BAND_BPS",
+      "docs": [
+        "Ceilings the admin cannot raise past without a program upgrade, so neither the admin key",
+        "nor a keeper it appoints can turn `rebalance` into a drain (B-03): the keeper's band (its",
+        "swap and the vault's hedge each trade within it), the keeper's daily volume, and the",
+        "thinnest Phoenix margin a vault may run at."
+      ],
+      "type": "u16",
+      "value": "50"
+    },
+    {
+      "name": "MAX_OPTION_BAND_BPS",
+      "type": "u16",
+      "value": "2000"
+    },
+    {
+      "name": "MAX_STRIKE_BPS",
+      "type": "u16",
+      "value": "5000"
+    },
+    {
+      "name": "MIN_CALL_COLLATERAL_BPS",
+      "docs": [
+        "Ceilings on a gamma vault's settings that the admin cannot pass without a program upgrade:",
+        "- the collateral each written call keeps, in bps of spot (the venue asks for 25% at least);",
+        "- how far out of the money and how far out in time a call may be written;",
+        "- how far above the venue's mark the keeper may buy a call back."
+      ],
+      "type": "u16",
+      "value": "2500"
+    },
+    {
+      "name": "MIN_MARGIN_BPS",
+      "type": "u16",
+      "value": "1000"
+    },
+    {
+      "name": "MIN_SLIPPAGE_BPS",
+      "docs": [
+        "The tightest price band a vault may have: at zero, no order could fill and nobody could",
+        "leave."
+      ],
+      "type": "u16",
+      "value": "10"
+    },
+    {
+      "name": "NATIVE_MINT",
+      "type": "pubkey",
+      "value": "So11111111111111111111111111111111111111112"
+    },
+    {
+      "name": "OPTIONS_PROGRAM",
+      "docs": [
+        "Vanna's options venue: its program and its configuration account, where a gamma vault writes its calls. In the",
+        "IDL for the deploy script; the program checks both against `vanna_options` itself."
+      ],
+      "type": "pubkey",
+      "value": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V"
+    },
+    {
+      "name": "OPTIONS_VENUE",
+      "type": "pubkey",
+      "value": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+    },
+    {
+      "name": "PHOENIX_GLOBAL_CONFIG",
+      "type": "pubkey",
+      "value": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"
+    },
+    {
+      "name": "PHOENIX_LOG_AUTHORITY",
+      "type": "pubkey",
+      "value": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"
+    },
+    {
+      "name": "PHOENIX_PROGRAM_ID",
+      "type": "pubkey",
+      "value": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+    },
+    {
+      "name": "SHARE_DECIMALS",
+      "docs": [
+        "Shares have 6 decimals, so the first deposit mints one share per dollar."
+      ],
+      "type": "u8",
+      "value": "6"
+    },
+    {
+      "name": "SHARE_MINT_SEED",
+      "type": "bytes",
+      "value": "[115, 104, 97, 114, 101, 95, 109, 105, 110, 116]"
+    },
+    {
+      "name": "WITHDRAWAL_SEED",
+      "docs": [
+        "A holder's queued withdrawal from a gamma vault: `[\"withdrawal\", gamma_vault, user]`."
+      ],
+      "type": "bytes",
+      "value": "[119, 105, 116, 104, 100, 114, 97, 119, 97, 108]"
+    }
+  ]
+}
