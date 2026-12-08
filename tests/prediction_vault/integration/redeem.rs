@@ -261,7 +261,7 @@ fn exits_are_paid_in_full_after_someone_burns_vanna_shares() {
 
 #[test]
 fn a_redemption_emits_what_it_paid_and_swapped() {
-    // Solidity: `testRedeemEmitsEvent`, plus the swap the Solana pool runs when the dangling tokens fall short.
+    // Including the swap the pool runs when the dangling tokens fall short.
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob, receiver) = (env.user(), env.user(), env.user());

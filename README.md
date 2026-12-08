@@ -258,21 +258,7 @@ More USDC supplied means more to borrow. More borrowing means more interest, whi
 Phoenix perps, the basis vaults and the gamma vaults are built on top of this core. The options market's operator bot
 (Derive RFQ hedging, marks, settlement) is in the [options repo](https://github.com/vannafinance/vanna-options-solana), `bot/`.
 
-The Prediction Earn Vault is a port of a Solidity pool built for Polymarket (`solidity_yield_vault/`, reference only).
-It keeps that pool's share math and rounding exactly, and its layout:
-
-| Solidity | `programs/outcome_yield_pool/src` |
-|---|---|
-| `OutcomeYieldPool.sol` | `pool.rs`: deposit, merge, redeem, settle, redeem after settlement |
-| `OutcomeYieldPoolFactory.sol` | `factory.rs`: config, market allowlist, `create_pool` |
-| `interface/`, events and errors | `lib.rs` (instructions), `state.rs` (accounts, constants, events, errors) |
-| `libraries/SharesMathLib.sol` | `libraries/shares_math.rs` |
-| `IConditionalTokens`, `IERC4626` | `interface/predict.rs` (World's prediCt), `interface/vanna.rs` (Vanna's USDC reserve), plus `interface/jupiter.rs` for CASH ↔ USDC |
-| `test/{unit,integration,invariant}`, `Base.t.sol` | `tests/prediction_vault/{unit,integration,invariant}`, `base.rs` |
-| `script/Deploy.s.sol` | `scripts/src/prediction/deploy.ts` |
-
-One value differs: `VIRTUAL_SHARES` is 1e3, not 1e6, because SPL supply is a u64. At 1e6 a side would stop taking
-deposits at about 18 million CASH. `npm run flatten` writes the whole program as one file, `flattened/outcome_yield_pool.rs`,
+`npm run flatten` (in `scripts/`) writes the Prediction Earn Vault as one file, `flattened/outcome_yield_pool.rs`,
 for review.
 
 ## Build and test

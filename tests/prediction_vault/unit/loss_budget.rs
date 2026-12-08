@@ -1,5 +1,4 @@
-//! The per-pool budget that caps what below-par merges may cost holders (`state::LossBudget`). No Solidity
-//! counterpart: there, merged collateral goes straight into the yield vault, with no swap that could lose.
+//! The per-pool budget that caps what below-par merges may cost holders (`state::LossBudget`).
 
 use outcome_yield_pool::state::{LossBudget, MERGE_LOSS_BUDGET_BPS, MERGE_LOSS_WINDOW_SECS};
 

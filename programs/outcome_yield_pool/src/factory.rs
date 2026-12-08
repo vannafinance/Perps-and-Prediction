@@ -1,11 +1,11 @@
 //! The factory: the program's config, its admin, the World markets it accepts, and `create_pool`, which deploys one
-//! pool per market over Vanna's USDC reserve. The counterpart of the Solidity `OutcomeYieldPoolFactory`.
+//! pool per market over Vanna's USDC reserve.
 //!
-//! The Solidity factory is permissionless and has no admin: ConditionalTokens keeps a condition's outcome on chain for
-//! good, and its yield vault takes the collateral as is. Here the config adds three roles, each for one World- or
-//! Jupiter-specific need, and none of them can move a pool's funds: the admin curates which markets may get a pool and
-//! the swap policy, the keeper may merge slightly below par within each pool's loss budget, and the resolver settles a
-//! pool whose market World closed before anyone settled it.
+//! The config holds three roles, each for one World- or Jupiter-specific need, and none of them can move a
+//! pool's funds: the admin curates which markets may get a pool and the swap policy, the keeper may merge
+//! slightly below par within each pool's loss budget, and the resolver settles a pool whose market World
+//! closed before anyone settled it. Creating the pool of an allowed market needs no role: anyone may call
+//! `create_pool`.
 
 use crate::interface::{predict, vanna};
 use crate::program::OutcomeYieldPool;
@@ -260,7 +260,7 @@ pub struct CreatePool<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Creates the pool for an allowed World market over Vanna's USDC reserve (Solidity: `deployPool`). Permissionless.
+/// Creates the pool for an allowed World market over Vanna's USDC reserve. Permissionless.
 pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
     let a = &ctx.accounts;
 

@@ -1,7 +1,6 @@
-//! Share transfers (Solidity: `Transfer.t.sol`). Shares are plain Token-2022 balances on two mints per pool, one per
-//! side, so a transfer is the token program's `transfer_checked`, not a pool instruction; the Solidity pool's ERC-6909
-//! ledger on the factory plays the same role there. A per-account delegate approval is the counterpart of an ERC-6909
-//! allowance. There is no operator: SPL has no account-wide grant across mints.
+//! Share transfers. Shares are plain Token-2022 balances on two mints per pool, one per side, so a transfer is the
+//! token program's `transfer_checked`, not a pool instruction, and a per-account delegate approval is an allowance.
+//! There is no operator: SPL has no account-wide grant across mints.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
@@ -156,7 +155,7 @@ fn the_recipient_exits_exactly_as_the_sender_would_have() {
 
 #[test]
 fn a_transfer_is_never_worse_than_redeeming_and_depositing_again() {
-    // Solidity: `testTransferMatchesRedeemThenDeposit`. There the two paths are identical at par. Here the redemption
+    // At par the two paths would be identical. Here the redemption
     // swaps USDC back into CASH and the merge after the deposit swaps it out again, each within its par check, so the
     // round trip can only cost the recipient; the transfer costs nothing.
     let amount = 25 * ONE;

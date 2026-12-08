@@ -1,6 +1,6 @@
-//! What the program stores, emits and refuses with, and the constants it rests on: the counterpart of the Solidity
-//! interfaces' errors and events and of the pool's immutables. Every `#[constant]` is in the IDL, so clients read it
-//! instead of restating it.
+//! What the program stores, emits and refuses with, and the constants it rests on: accounts, events, errors and
+//! the keys each pool records at creation. Every `#[constant]` is in the IDL, so clients read it instead of
+//! restating it.
 
 use anchor_lang::prelude::*;
 
@@ -177,7 +177,7 @@ pub struct AdminAccepted {
     pub admin: Pubkey,
 }
 
-/// A pool was created for `market` over Vanna's USDC reserve (Solidity: `PoolDeployed`).
+/// A pool was created for `market` over Vanna's USDC reserve.
 #[event]
 pub struct PoolCreated {
     pub pool: Pubkey,
@@ -346,11 +346,11 @@ impl LossBudget {
     }
 }
 
-/// One pool per (World market, Vanna reserve) (`["pool", market, reserve]`), like the Solidity factory's one pool per
-/// (`yieldVault`, `conditionId`). It holds the market's funds in associated token accounts it owns, so markets are
-/// isolated physically: a pool can only ever move tokens out of its own accounts, and its stake in the shared Vanna
-/// reserve is its own share balance. Every key below is recorded once at creation, as the Solidity pool's immutables,
-/// so each instruction checks its accounts by key instead of deriving them again.
+/// One pool per (World market, Vanna reserve) (`["pool", market, reserve]`). It holds the market's funds in
+/// associated token accounts it owns, so markets are isolated physically: a pool can only ever move tokens out
+/// of its own accounts, and its stake in the shared Vanna reserve is its own share balance.
+/// Every key below is recorded once at creation, so each instruction checks its accounts by key instead of
+/// deriving them again.
 #[account]
 #[derive(InitSpace)]
 pub struct Pool {

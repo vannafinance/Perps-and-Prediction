@@ -1,21 +1,21 @@
-//! `libraries::shares_math` against the Solidity `SharesMathLib`, the reference for the pool's share accounting.
+//! `libraries::shares_math` against an independent reference for the pool's share accounting.
 //!
-//! The Solidity library computes in checked uint256; the program in u128 and refuses a result that does not fit an
-//! SPL amount (u64). `solidity` below is that uint256 arithmetic, written independently of the program: a schoolbook
-//! 256-bit product and a bit-by-bit long division. Every conversion must equal it exactly, or be refused exactly when
-//! the Solidity result would not fit u64.
+//! The program computes in u128 and refuses a result that does not fit an SPL amount (u64). `reference` below is the
+//! same formulas in exact 256-bit arithmetic, written independently of the program: a schoolbook 256-bit product and
+//! a bit-by-bit long division. Every conversion must equal it exactly, or be refused exactly when the reference result
+//! would not fit u64.
 
 use outcome_yield_pool::libraries::shares_math::{
     checked_add, to_assets_down, to_shares_down, VIRTUAL_ASSETS, VIRTUAL_SHARES,
 };
 use outcome_yield_pool::state::SHARE_DECIMALS_OFFSET;
 
-/// Solidity's `VIRTUAL_SHARES`. The program uses 1e3 (see `the_virtual_share_count_is_the_only_deviation`).
-const SOLIDITY_VIRTUAL_SHARES: u128 = 1_000_000;
+/// The usual `VIRTUAL_SHARES`, 1e6. The program uses 1e3 (see `the_virtual_share_count_is_the_only_deviation`).
+const USUAL_VIRTUAL_SHARES: u128 = 1_000_000;
 
-/// `a * b / c` exactly as Solidity's uint256 computes it for operands below 2^128, then narrowed to u64: `None` when
+/// `a * b / c` in exact 256-bit arithmetic for operands below 2^128, then narrowed to u64: `None` when
 /// the quotient does not fit, which is when the program must refuse instead of truncating.
-fn solidity(a: u128, b: u128, c: u128) -> Option<u64> {
+fn reference(a: u128, b: u128, c: u128) -> Option<u64> {
     assert!(c > 0 && c < 1 << 126);
     // 256-bit product, four little-endian 64-bit limbs.
     let mask = u64::MAX as u128;
@@ -45,14 +45,14 @@ fn solidity(a: u128, b: u128, c: u128) -> Option<u64> {
     (!too_big).then_some(quotient as u64)
 }
 
-/// Solidity `toSharesDown`: `assets * (totalShares + VIRTUAL_SHARES) / (totalAssets + VIRTUAL_ASSETS)`.
-fn sol_to_shares(assets: u64, total_assets: u64, total_shares: u64, virtual_shares: u128) -> Option<u64> {
-    solidity(assets as u128, total_shares as u128 + virtual_shares, total_assets as u128 + VIRTUAL_ASSETS)
+/// The reference `to_shares_down`: `assets * (total_shares + VIRTUAL_SHARES) / (total_assets + VIRTUAL_ASSETS)`.
+fn ref_to_shares(assets: u64, total_assets: u64, total_shares: u64, virtual_shares: u128) -> Option<u64> {
+    reference(assets as u128, total_shares as u128 + virtual_shares, total_assets as u128 + VIRTUAL_ASSETS)
 }
 
-/// Solidity `toAssetsDown`: `shares * (totalAssets + VIRTUAL_ASSETS) / (totalShares + VIRTUAL_SHARES)`.
-fn sol_to_assets(shares: u64, total_assets: u64, total_shares: u64, virtual_shares: u128) -> Option<u64> {
-    solidity(shares as u128, total_assets as u128 + VIRTUAL_ASSETS, total_shares as u128 + virtual_shares)
+/// The reference `to_assets_down`: `shares * (total_assets + VIRTUAL_ASSETS) / (total_shares + VIRTUAL_SHARES)`.
+fn ref_to_assets(shares: u64, total_assets: u64, total_shares: u64, virtual_shares: u128) -> Option<u64> {
+    reference(shares as u128, total_assets as u128 + VIRTUAL_ASSETS, total_shares as u128 + virtual_shares)
 }
 
 /// xorshift64*: deterministic, so a failure reproduces from its printed case.
@@ -78,34 +78,34 @@ impl Rng {
 }
 
 #[test]
-fn the_reference_is_uint256_arithmetic() {
-    assert_eq!(solidity(7, 3, 2), Some(10));
-    assert_eq!(solidity(u64::MAX as u128, 1, 1), Some(u64::MAX));
-    assert_eq!(solidity(u64::MAX as u128 + 1, 1, 1), None);
+fn the_reference_is_exact_256_bit_arithmetic() {
+    assert_eq!(reference(7, 3, 2), Some(10));
+    assert_eq!(reference(u64::MAX as u128, 1, 1), Some(u64::MAX));
+    assert_eq!(reference(u64::MAX as u128 + 1, 1, 1), None);
     // A product past 2^128 still divides exactly; this quotient is just over 2^64.
-    assert_eq!(solidity(u64::MAX as u128, (u64::MAX as u128) + 1_000, (u64::MAX as u128) + 2), None);
+    assert_eq!(reference(u64::MAX as u128, (u64::MAX as u128) + 1_000, (u64::MAX as u128) + 2), None);
     let big = (1u128 << 100) + 12_345;
-    assert_eq!(solidity(big, big, big), None);
-    assert_eq!(solidity(big, 3, big), Some(3));
+    assert_eq!(reference(big, big, big), None);
+    assert_eq!(reference(big, 3, big), Some(3));
 }
 
 #[test]
-fn to_shares_down_is_the_solidity_formula() {
+fn to_shares_down_matches_the_reference() {
     let mut rng = Rng(0x5eed_5001);
     for _ in 0..2_000_000 {
         let (assets, total_assets, total_shares) = (rng.spread(), rng.spread(), rng.spread());
-        let expected = sol_to_shares(assets, total_assets, total_shares, VIRTUAL_SHARES);
+        let expected = ref_to_shares(assets, total_assets, total_shares, VIRTUAL_SHARES);
         let got = to_shares_down(assets, total_assets, total_shares).ok();
         assert_eq!(got, expected, "to_shares_down({assets}, {total_assets}, {total_shares})");
     }
 }
 
 #[test]
-fn to_assets_down_is_the_solidity_formula() {
+fn to_assets_down_matches_the_reference() {
     let mut rng = Rng(0x5eed_5002);
     for _ in 0..2_000_000 {
         let (shares, total_assets, total_shares) = (rng.spread(), rng.spread(), rng.spread());
-        let expected = sol_to_assets(shares, total_assets, total_shares, VIRTUAL_SHARES);
+        let expected = ref_to_assets(shares, total_assets, total_shares, VIRTUAL_SHARES);
         let got = to_assets_down(shares, total_assets, total_shares).ok();
         assert_eq!(got, expected, "to_assets_down({shares}, {total_assets}, {total_shares})");
     }
@@ -113,19 +113,19 @@ fn to_assets_down_is_the_solidity_formula() {
 
 #[test]
 fn the_virtual_share_count_is_the_only_deviation() {
-    // Virtual assets as in Solidity; virtual shares 1e3 instead of 1e6, with the share mints' decimals offset to match.
+    // One virtual asset; virtual shares 1e3 instead of the usual 1e6, with the share mints' decimals offset to match.
     assert_eq!(VIRTUAL_ASSETS, 1);
     assert_eq!(VIRTUAL_SHARES, 1_000);
     assert_eq!(10u128.pow(SHARE_DECIMALS_OFFSET as u32), VIRTUAL_SHARES);
 
-    // Why: SPL supply is a u64. At Solidity's 1e6 a first deposit mints 1e6 shares per raw unit, so a side stops
+    // Why: SPL supply is a u64. At the usual 1e6 a first deposit mints 1e6 shares per raw unit, so a side stops
     // accepting deposits at ~18.4 million CASH; at 1e3 the ceiling is ~18.4 billion.
     let cash = 1_000_000u64; // raw units per CASH
-    assert_eq!(sol_to_shares(18_500_000 * cash, 0, 0, SOLIDITY_VIRTUAL_SHARES), None);
+    assert_eq!(ref_to_shares(18_500_000 * cash, 0, 0, USUAL_VIRTUAL_SHARES), None);
     assert_eq!(to_shares_down(18_500_000 * cash, 0, 0).unwrap(), 18_500_000 * cash * 1_000);
     assert!(to_shares_down(18_500_000_000 * cash, 0, 0).is_err());
 
-    // Otherwise the two price alike: a side whose holders own `units` (1e3 shares each here, 1e6 in Solidity) sells
+    // Otherwise the two price alike: a side whose holders own `units` (1e3 shares each here, 1e6 usually) sells
     // the same deposit the same fraction of itself, to within one of our shares of rounding.
     let mut rng = Rng(0x5eed_5003);
     for _ in 0..200_000 {
@@ -134,7 +134,7 @@ fn the_virtual_share_count_is_the_only_deviation() {
         let assets = rng.next() % total_assets + 1;
         let (ours_supply, theirs_supply) = (units * 1_000, units as u128 * 1_000_000);
         let ours = to_shares_down(assets, total_assets, ours_supply).unwrap() as f64;
-        let theirs = solidity(assets as u128, theirs_supply + SOLIDITY_VIRTUAL_SHARES, total_assets as u128 + 1)
+        let theirs = reference(assets as u128, theirs_supply + USUAL_VIRTUAL_SHARES, total_assets as u128 + 1)
             .expect("fits u64 at these sizes") as f64;
         let (ours_frac, theirs_frac) = (ours / (ours_supply as f64 + ours), theirs / (theirs_supply as f64 + theirs));
         let one_share = 1.0 / (ours_supply as f64 + ours).max(1.0);
@@ -153,7 +153,7 @@ fn first_deposit_mints_virtual_shares_per_asset() {
 
 #[test]
 fn round_trip_never_pays_out_more_than_deposited() {
-    // Both directions round down, so depositing and redeeming at once never gains (Solidity: rounding favours the pool).
+    // Both directions round down, so depositing and redeeming at once never gains (rounding favours the pool).
     let mut rng = Rng(0x5eed_5004);
     let mut checked = 0;
     while checked < 1_000_000 {

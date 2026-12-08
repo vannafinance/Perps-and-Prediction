@@ -240,7 +240,6 @@ fn donated_usdc_accrues_to_both_sides_and_is_lent_on_the_next_merge() {
 
 #[test]
 fn a_deposit_emits_what_it_credited() {
-    // Solidity: `testDepositEmitsEvent`.
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob) = (env.user(), env.user());

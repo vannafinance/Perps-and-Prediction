@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
  * `npm run prediction-vault -- <command> --network fork|mainnet`: deploys the Prediction Earn Vault
- * (`outcome_yield_pool`) and makes it match `config/prediction-vault.json` (the steps are in `deploy.ts`, the
- * counterpart of the Solidity pool's `script/Deploy.s.sol`).
+ * (`outcome_yield_pool`) and makes it match `config/prediction-vault.json` (the steps are in `deploy.ts`).
  *
  *   plan | apply | status     what the deploy would send, send it, what is live
  *   deploy-program            deploy target/deploy/outcome_yield_pool.so, or upgrade it when it is already live

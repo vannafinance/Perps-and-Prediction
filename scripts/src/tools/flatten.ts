@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * `npm run flatten -- [program]`: one Rust file with every module of `programs/<program>/src` written in place of its
- * `mod` declaration, as `forge flatten` does for a Solidity contract, to read or hand to an auditor in one piece. Unit
- * tests (`#[cfg(test)] mod tests`, always last in a file) are left out. Writes `flattened/<program>.rs`, formatted with
- * the workspace's rustfmt.toml. The program builds from its sources, never from this file.
+ * `mod` declaration, to read or hand to an auditor in one piece. Unit tests (`#[cfg(test)] mod tests`, always last in a
+ * file) are left out. Writes `flattened/<program>.rs`, formatted with the workspace's rustfmt.toml. The program builds
+ * from its sources, never from this file.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

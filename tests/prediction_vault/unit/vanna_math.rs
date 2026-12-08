@@ -1,5 +1,5 @@
 //! The pool's arithmetic over Vanna's reserve shares (`interface::vanna`), checked against Vanna's own redemption
-//! price written independently. The counterpart of the Solidity pool trusting `IERC4626.previewRedeem/previewWithdraw`.
+//! price written independently.
 
 use outcome_yield_pool::interface::vanna::*;
 

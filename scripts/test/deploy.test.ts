@@ -1,7 +1,7 @@
 /**
- * The deploy, end to end, as a Solidity deploy script's test: `setUp` stands in for mainnet (LiteSVM with the
- * programs and the mainnet accounts `config/mainnet.json` reads), `run()` deploys from that config, and the test
- * checks what is live, that a second run finds nothing to do, and that the admin can be handed over.
+ * The deploy, end to end: `setUp` stands in for mainnet (LiteSVM with the programs and the mainnet accounts
+ * `config/mainnet.json` reads), `run()` deploys from that config, and the test checks what is live, that a second run
+ * finds nothing to do, and that the admin can be handed over.
  *
  *   npm test          (needs the three programs built: target/deploy/*.so)
  */

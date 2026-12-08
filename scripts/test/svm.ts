@@ -1,7 +1,6 @@
 /**
- * A mainnet stand-in for the deploy test, as a Solidity script's `setUp()` forks mainnet: LiteSVM with the three
- * Vanna programs, the mainnet accounts the network config reads (from `tests/fixtures`), and a `Connection` the deploy
- * code talks to unchanged.
+ * A mainnet stand-in for the deploy test: LiteSVM with the three Vanna programs, the mainnet accounts the network
+ * config reads (from `tests/fixtures`), and a `Connection` the deploy code talks to unchanged.
  */
 import {
   AccountInfo,

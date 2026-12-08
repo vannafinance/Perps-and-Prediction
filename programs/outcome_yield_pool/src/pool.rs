@@ -1,11 +1,11 @@
-//! The pool: deposit, merge, redeem and, once World resolves the market, settle and redeem against the winner. The
-//! counterpart of the Solidity `OutcomeYieldPool`, with the same par identity and share accounting.
+//! The pool: deposit, merge, redeem and, once World resolves the market, settle and redeem against the winner. Its
+//! accounting rests on the par identity: 1 YES + 1 NO = 1 CASH.
 //!
-//! Where the Solidity pool deposits merged collateral straight into its ERC-4626 vault, this one swaps the merged CASH
-//! into USDC through Jupiter and lends it in Vanna's USDC reserve, and a redemption that runs short of dangling tokens
-//! swaps USDC back into CASH before splitting it. USDC counts at par with CASH, and every swap is checked against par,
-//! so the swap never moves a side's accounting: what a side holds is its dangling tokens plus the whole invested
-//! balance, exactly as in Solidity.
+//! Merged CASH is swapped into USDC through Jupiter and lent in Vanna's USDC reserve, and a redemption that runs
+//! short of dangling tokens swaps USDC back into CASH before splitting it. USDC counts at par with CASH, and every
+//! swap is checked against par, so the swap never moves a side's accounting: what a side holds is its dangling
+//! tokens plus the whole invested balance, the same for both sides since every merged set held one YES and one
+//! NO.
 
 use crate::interface::jupiter::{self, Leg};
 use crate::interface::predict::{self, SetAccounts, OUTCOME_NO, OUTCOME_YES};
@@ -130,7 +130,7 @@ impl<'info> VannaPosition<'info> {
 
     /// USDC the pool's reserve shares would redeem for now, priced exactly as `lender_redeem` prices them: on
     /// `total_supply_shares`, which the share mint's supply understates. Short-circuits on an empty position, so a pool
-    /// that holds no shares never calls into Vanna and cannot be blocked by it (Solidity: `_investedBalance`).
+    /// that holds no shares never calls into Vanna and cannot be blocked by it.
     pub fn position_value(&self) -> Result<u64> {
         let shares = token::amount(self.pool_vanna_shares.as_ref())?;
         if shares == 0 {
@@ -198,7 +198,7 @@ impl<'info> VannaAccounts<'info> {
     /// Makes at least `amount` USDC idle in the pool, redeeming the fewest reserve shares that cover the gap:
     /// `ceil(gap * T / L)` on Vanna's `total_supply_shares`, which Vanna pays `floor(shares * L / T) >= gap` for, so its
     /// `min_assets_out = gap` check always holds. Assumes `position_value` already refreshed the reserve in this
-    /// instruction, so Vanna's own accrual adds nothing before it prices the redemption (Solidity: `withdraw`).
+    /// instruction, so Vanna's own accrual adds nothing before it prices the redemption.
     pub fn ensure_idle_usdc(&self, pool: &AccountInfo<'info>, amount: u64, signer: &[&[&[u8]]]) -> Result<()> {
         let idle = token::amount(self.position.pool_usdc.as_ref())?;
         if idle >= amount {
@@ -243,7 +243,7 @@ pub struct DepositOutcome<'info> {
 }
 
 /// Credits `amount` outcome tokens of one side and mints that side's shares, priced against the side as it stood
-/// before they arrived. Unlike the Solidity pool it does not merge: Solana cannot catch a failed CPI, so a merge here
+/// before they arrived. It does not merge: Solana cannot catch a failed CPI, so a merge here
 /// would let a refusing swap or reserve block deposits, and the merge's swap route is built off-chain anyway. Append
 /// `merge_and_deposit` to the same transaction to rebalance, or leave it out to defer the merge.
 pub fn deposit(ctx: Context<DepositOutcome>, is_yes: bool, amount: u64) -> Result<()> {
@@ -322,7 +322,7 @@ pub struct MergeAndDeposit<'info> {
 
 /// Merges up to `max_sets` of the complete sets the pool holds into CASH through prediCt, swaps exactly that CASH into
 /// USDC with the caller's Jupiter route (`swap_data`, route accounts in `remaining_accounts`) and supplies all the
-/// pool's USDC to Vanna (Solidity: `mergeAndDeposit`). A no-op when there is no complete set or `max_sets` is 0. Pass
+/// pool's USDC to Vanna. A no-op when there is no complete set or `max_sets` is 0. Pass
 /// `u64::MAX` to merge them all; a smaller `max_sets` lets a backlog larger than one route can swap be merged in parts,
 /// and the sets left over stay as they were. A market whose CASH vault belongs to a World Group passes the Group.
 ///
@@ -396,7 +396,7 @@ pub fn merge_and_deposit<'info>(
     require!(swap.amount_out >= min_out, PoolError::SwapBelowMinimum);
 
     // Supply every USDC the pool holds, including dust left idle by earlier redemptions. The share count Vanna mints
-    // is not checked: it rounds against the pool by under one share, as the Solidity vault's deposit may.
+    // is not checked: it rounds against the pool by under one share.
     let usdc_supplied = token::amount(a.vanna.position.pool_usdc.as_ref())?;
     a.vanna.vanna(&pool_info).supply(usdc_supplied, signer)?;
 
@@ -446,7 +446,7 @@ pub struct RedeemOutcome<'info> {
     pub token_program: Program<'info, Token2022>,
 }
 
-/// Burns `shares` of one side and pays out that side's outcome tokens (Solidity: `redeem`). Pays from dangling tokens
+/// Burns `shares` of one side and pays out that side's outcome tokens. Pays from dangling tokens
 /// first. On a shortfall it redeems USDC from Vanna, swaps it into CASH with the caller's Jupiter route (`swap_data`,
 /// accounts in `remaining_accounts`; ignored when no swap is needed) and splits the CASH into fresh YES/NO pairs. The
 /// other half of each pair stays in the pool as the opposite side's dangling tokens, so that side keeps its assets.
@@ -558,8 +558,8 @@ pub struct Settle<'info> {
 }
 
 /// Snapshots the winner from the prediCt Market account once World's operator has written it. Permissionless. World
-/// closes resolved markets shortly after paying out, so this should run promptly after `determine_outcome`. The
-/// Solidity pool needs no such step: ConditionalTokens keeps a condition's payouts on chain for good.
+/// closes resolved markets shortly after paying out, so this should run promptly after `determine_outcome`. If
+/// World closes the market first, the resolver records the winner instead (`settle_by_resolver`).
 pub fn settle(ctx: Context<Settle>) -> Result<()> {
     let pool = &mut ctx.accounts.pool;
     require!(pool.is_open(), PoolError::PoolSettled);

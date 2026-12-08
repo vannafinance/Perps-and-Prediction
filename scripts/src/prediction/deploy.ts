@@ -1,10 +1,10 @@
 /**
- * The Prediction Earn Vault (`outcome_yield_pool`) deploy: the counterpart of the Solidity pool's `script/Deploy.s.sol`.
+ * The Prediction Earn Vault (`outcome_yield_pool`) deploy.
  *
- * There, `run()` deploys the factory and pools come later, one `deployPool` each. Here `run()` makes the chain match
- * `config/prediction-vault.json` in three phases: the vault's config (admin, resolver, keeper and swap policy), the
- * World markets it accepts, and one pool per market over Vanna's USDC reserve, where every pool lends. Like
- * `npm run deploy`, each step is planned only when the chain differs from the config, so re-running is safe.
+ * `run()` makes the chain match `config/prediction-vault.json` in three phases: the vault's config (admin, resolver,
+ * keeper and swap policy), the World markets it accepts, and one pool per market over Vanna's USDC reserve, where every
+ * pool lends. Like `npm run deploy`, each step is planned only when the chain differs from the config, so re-running is
+ * safe.
  *
  * Every program constant (ids, mints, seeds, bounds) is read from the vault's IDL (`#[constant]` in `state.rs`), so
  * nothing here restates a value the program defines.
@@ -303,8 +303,8 @@ export async function vaultPlan(ctx: VaultCtx): Promise<{ phase: string; steps: 
 }
 
 /**
- * Plans the deploy against the chain and runs it under `mode` (Solidity: `Deploy.run()`). `core` signs and sends, as
- * for `npm run deploy`. Returns how many steps failed.
+ * Plans the deploy against the chain and runs it under `mode`. `core` signs and sends, as for `npm run deploy`. Returns
+ * how many steps failed.
  */
 export async function run(ctx: VaultCtx, core: Ctx, mode: Mode): Promise<number> {
   return execute(core, await vaultPlan(ctx), mode);

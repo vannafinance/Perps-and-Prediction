@@ -1,15 +1,15 @@
-//! Share/asset conversions for one side of a market: the Solidity `SharesMathLib` (in the style of morpho-blue's),
-//! with the same formulas and the same rounding.
+//! Share/asset conversions for one side of a market, with virtual shares and assets in the style of morpho-blue's
+//! share math.
 //!
 //! Both conversions round down, so rounding always favours the pool over the caller; there is no `up` variant because
 //! no call site needs one. Intermediates are u128 and the result must fit u64, so an out-of-range result is an error
 //! rather than a wrap.
 //!
-//! One difference, forced by Solana: `VIRTUAL_SHARES` is 1e3 here and 1e6 in Solidity. Shares are SPL mints, whose
-//! supply is a u64, not a uint256. A first deposit mints `VIRTUAL_SHARES` shares per raw CASH unit, so at 1e6 a side
-//! would stop accepting deposits at ~1.8e13 raw units (18 million CASH); at 1e3 the ceiling is 18 billion CASH. Three
-//! decimals of offset still leave an empty side's share price un-manipulable (see OpenZeppelin's ERC-4626 inflation
-//! note), and a deposit that would mint no share is refused outright.
+//! `VIRTUAL_SHARES` is 1e3, not the usual 1e6, because shares are SPL mints, whose supply is a u64. A first deposit
+//! mints `VIRTUAL_SHARES` shares per raw CASH unit, so at 1e6 a side would stop accepting deposits at ~1.8e13 raw
+//! units (18 million CASH); at 1e3 the ceiling is 18 billion CASH. Three decimals of offset still leave an empty
+//! side's share price un-manipulable (the first-depositor inflation attack), and a deposit that would mint no share
+//! is refused outright.
 
 use crate::state::{PoolError, SHARE_DECIMALS_OFFSET};
 use anchor_lang::prelude::*;

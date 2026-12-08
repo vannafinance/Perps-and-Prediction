@@ -1,8 +1,7 @@
-//! Who may redeem whose shares (Solidity: `Authorization.t.sol`). Shares are plain Token-2022 balances, so ownership,
-//! delegation and transfers are the token program's: `redeem` and `redeem_settled` burn with the signer as authority,
-//! and Token-2022 accepts the account's owner, or its delegate up to the approved amount, exactly as ERC-6909's
-//! `_spendAllowance` gates the Solidity pool's `onBehalf`. There is no operator grant: an SPL approval names one token
-//! account, which is one side of one pool, like an ERC-6909 per-id allowance.
+//! Who may redeem whose shares. Shares are plain Token-2022 balances, so ownership, delegation and transfers are the
+//! token program's: `redeem` and `redeem_settled` burn with the signer as authority, and Token-2022 accepts the
+//! account's owner, or its delegate up to the approved amount. There is no operator grant: an SPL approval names one
+//! token account, which is one side of one pool.
 
 use crate::base::*;
 use anchor_lang::prelude::Pubkey;
@@ -144,8 +143,8 @@ fn an_allowance_is_spent_down_by_partial_redemptions() {
 
 #[test]
 fn even_an_unlimited_allowance_is_spent_down() {
-    // ERC-6909 leaves a `type(uint256).max` allowance untouched; Token-2022 spends every approval, `u64::MAX` included.
-    // The delegate's reach is the same either way: no holder holds `u64::MAX` shares.
+    // Token-2022 spends every approval, `u64::MAX` included. That does not limit the delegate: no holder holds
+    // `u64::MAX` shares.
     let mut env = Env::new();
     let p = env.pool;
     let (alice, bob) = (env.user(), env.user());

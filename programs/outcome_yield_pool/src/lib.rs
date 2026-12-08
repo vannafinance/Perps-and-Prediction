@@ -1,5 +1,5 @@
-//! Earns yield on the idle YES/NO outcome tokens of World (world.xyz) prediction markets: the Solana port of the
-//! Solidity `OutcomeYieldPool` (`solidity_yield_vault/`), with the same par identity, share math and rounding.
+//! Earns yield on the idle YES/NO outcome tokens of World (world.xyz) prediction markets. Holders keep their side of
+//! the bet, and every share conversion rounds in the pool's favour.
 //!
 //! World's prediCt program enforces `1 YES + 1 NO <-> 1 CASH` exactly through `split` / `merge`, and only CASH buys
 //! into a market. Deposited YES and NO tokens are matched into complete sets and merged into CASH, which Jupiter swaps
@@ -10,16 +10,16 @@
 //! World closes a market after resolving it, and split/merge stop with it. So the pool has a settled phase: `settle`
 //! snapshots the winner, and `redeem_settled` pays winners in tokens, then CASH, then USDC.
 //!
-//! | Solidity                               | here                                                     |
+//! | File                                   | What it holds                                            |
 //! |----------------------------------------|----------------------------------------------------------|
-//! | `OutcomeYieldPool.sol`                 | `pool.rs`                                                |
-//! | `OutcomeYieldPoolFactory.sol`          | `factory.rs`: config, market allowlist, `create_pool`    |
-//! | `interface/IOutcomeYieldPool*.sol`     | this file (the instructions), `state.rs` (errors, events)|
-//! | `libraries/SharesMathLib.sol`          | `libraries/shares_math.rs`                               |
-//! | `interface/IConditionalTokens.sol`     | `interface/predict.rs` (World's prediCt)                 |
-//! | `IERC4626` (the yield vault)           | `interface/vanna.rs` (Vanna's USDC reserve)              |
-//! | none: collateral is the vault's asset  | `interface/jupiter.rs` (CASH <-> USDC)                   |
-//! | ERC-6909 share ledger                  | two Token-2022 share mints per pool                      |
+//! | `pool.rs`                              | deposit, merge, redeem, settle, redeem after settlement  |
+//! | `factory.rs`                           | config, market allowlist, `create_pool`                  |
+//! | this file, `state.rs`                  | the instructions; accounts, constants, events, errors    |
+//! | `libraries/shares_math.rs`             | share/asset conversions                                  |
+//! | `interface/predict.rs`                 | World's prediCt                                          |
+//! | `interface/vanna.rs`                   | Vanna's USDC reserve                                     |
+//! | `interface/jupiter.rs`                 | CASH <-> USDC                                            |
+//! | shares                                 | two Token-2022 share mints per pool                      |
 
 #![allow(unexpected_cfgs)]
 
@@ -81,7 +81,7 @@ pub mod outcome_yield_pool {
         factory::disallow_market(ctx)
     }
 
-    /// Creates the one pool of an allowed market, over Vanna's USDC reserve (Solidity: `deployPool`). Permissionless.
+    /// Creates the one pool of an allowed market, over Vanna's USDC reserve. Permissionless.
     pub fn create_pool(ctx: Context<CreatePool>) -> Result<()> {
         factory::create_pool(ctx)
     }

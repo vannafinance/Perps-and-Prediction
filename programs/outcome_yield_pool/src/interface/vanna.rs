@@ -1,5 +1,5 @@
-//! The slice of Vanna's lending program this pool depends on: its USDC reserve, every pool's yield vault (the
-//! counterpart of the Solidity pool's `IERC4626`).
+//! The slice of Vanna's lending program this pool depends on: its USDC reserve, every pool's yield vault. The
+//! reserve is shared; each pool's stake in it is its own balance of reserve shares.
 //!
 //! Vanna runs one lending reserve per mint. Lenders supply the mint for reserve shares (a classic SPL mint) and redeem
 //! shares for it; a share's value grows as borrowers pay interest. The account layout and the three instructions
@@ -86,7 +86,7 @@ fn mul_div(a: u64, b: u64, c: u64, round_up: bool) -> Result<u64> {
 }
 
 /// What redeeming `shares` pays now: Vanna's `supply_shares_to_assets_down`, `floor(shares * L / T)` with
-/// `T = total_supply_shares`. The counterpart of ERC-4626 `previewRedeem`.
+/// `T = total_supply_shares`.
 pub fn shares_to_assets_down(shares: u64, total_supply_shares: u64, lender_total_assets: u64) -> Result<u64> {
     if total_supply_shares == 0 {
         return Ok(0);
@@ -97,7 +97,7 @@ pub fn shares_to_assets_down(shares: u64, total_supply_shares: u64, lender_total
 /// The fewest shares whose redemption pays at least `assets`: `ceil(assets * T / L)`. Vanna pays
 /// `floor(shares * L / T)`, and `shares >= assets * T / L` gives `shares * L / T >= assets`, so the floor is still at
 /// least `assets` (`assets` is an integer). Never more than a position worth `assets` holds, since
-/// `floor(held * L / T) >= assets` implies `ceil(assets * T / L) <= held`. The counterpart of ERC-4626 `previewWithdraw`.
+/// `floor(held * L / T) >= assets` implies `ceil(assets * T / L) <= held`.
 pub fn assets_to_shares_up(assets: u64, total_supply_shares: u64, lender_total_assets: u64) -> Result<u64> {
     mul_div(assets, total_supply_shares, lender_total_assets, true)
 }
@@ -174,13 +174,13 @@ impl<'a, 'info> Vanna<'a, 'info> {
         ]
     }
 
-    /// Supplies `assets` USDC from the pool for reserve shares (ERC-4626 `deposit`).
+    /// Supplies `assets` USDC from the pool for reserve shares.
     pub fn supply(&self, assets: u64, signer: &[&[&[u8]]]) -> Result<()> {
         let ix = self.lender_ix(LENDER_SUPPLY_DISCRIMINATOR, assets, 1, true);
         invoke_signed(&ix, &self.infos(), signer).map_err(Into::into)
     }
 
-    /// Redeems `shares` for at least `min_assets_out` USDC into the pool's USDC account (ERC-4626 `redeem`).
+    /// Redeems `shares` for at least `min_assets_out` USDC into the pool's USDC account.
     pub fn redeem(&self, shares: u64, min_assets_out: u64, signer: &[&[&[u8]]]) -> Result<()> {
         let ix = self.lender_ix(LENDER_REDEEM_DISCRIMINATOR, shares, min_assets_out, false);
         invoke_signed(&ix, &self.infos(), signer).map_err(Into::into)

@@ -1,11 +1,10 @@
-//! The Prediction Earn Vault (`outcome_yield_pool`) against this workspace's Vanna programs, laid out like the
-//! Solidity pool's Foundry suite (`solidity_yield_vault/test`):
+//! The Prediction Earn Vault (`outcome_yield_pool`) against this workspace's Vanna programs:
 //!
-//! - `base`: the shared fixture (Solidity: `Base.t.sol`);
-//! - `unit`: pure math, no chain (Solidity: `test/unit`), including a property check of the share math against the
-//!   Solidity formulas;
-//! - `integration`: one file per behaviour, each a scenario on the real programs (Solidity: `test/integration`);
-//! - `invariant`: stateful property runs over random operation sequences (Solidity: `test/invariant`).
+//! - `base`: the shared fixture;
+//! - `unit`: pure math, no chain, including a property check of the share math against an independent 256-bit
+//!   reference;
+//! - `integration`: one file per behaviour, each a scenario on the real programs;
+//! - `invariant`: stateful property runs over random operation sequences.
 //!
 //! Everything runs as real bytecode in LiteSVM: the vault and Vanna's credit layer, oracle and validator from
 //! `target/deploy` (build them first), next to mainnet snapshots of World's prediCt with three live markets, and of

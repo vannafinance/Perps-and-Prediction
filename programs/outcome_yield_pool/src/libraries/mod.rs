@@ -1,3 +1,3 @@
-//! Pure math, no accounts (Solidity: `src/libraries/`).
+//! Pure math, no accounts.
 
 pub mod shares_math;
