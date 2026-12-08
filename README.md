@@ -78,11 +78,26 @@ side_APY    ≈ Vanna_USDC_supply_APY × sets_merged / side_deposited
 
 Example: 1,000 YES and 400 NO are deposited, so 400 sets are merged and 400 USDC is lent on Vanna. NO is fully matched and earns the full rate. YES earns 400 / 1,000 = 40% of it.
 
-**Bet slip.** On the app's Predict page, an event with several outcomes (a match, a multi-outcome question, a price
-ladder) can be bought as a slip: up to 8 outcomes, YES or NO, each with its own amount (0.1 to 5,000 CASH or USDC),
-with one wallet approval. Before buying, the slip shows what it pays for each way the event can end ("If this happens
-/ Pays"). On a market the vault allows, every side bought goes into the vault in the same batch, so it earns from the
-start. On other markets the tokens stay in the wallet.
+**Bet slip: many bets at once**
+
+On the app's Predict page, an event with more than one outcome (a match, a multi-outcome question, a price ladder)
+has two ways to buy: **One outcome** and **Bet slip**. The bet slip buys several outcomes together:
+
+- **Up to 8 outcomes**, each YES or NO with its own amount (0.1 to 5,000 CASH or USDC). Each one shows its shares,
+  average price and payout, e.g. "183.15 shares at 27.3¢, pays $183.15 if right".
+- **Every ending shown before buying.** The slip shows the total cost and an "If this happens / Pays / Profit" table,
+  one row for each way the event can end.
+- **One wallet approval.** "Buy all" builds every purchase, and the wallet signs them all at once.
+- **Earns from the start.** On a market the vault allows, the sides bought go into the vault in the same batch. An
+  outcome on another market is marked "Not in Vanna's pool yet" and its tokens stay in the wallet.
+
+Example: 50 CASH on Aston Villa YES at 27.3¢ and 50 CASH on Draw YES at 25.3¢, 100 CASH in total:
+
+| If this happens | Pays | Profit |
+|---|---|---|
+| Aston Villa wins | $183.15 | +$83.15 |
+| Draw | $197.63 | +$97.63 |
+| The other team wins | $0 | −$100 |
 
 **Why it boosts liquidity**
 
