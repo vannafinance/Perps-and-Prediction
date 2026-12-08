@@ -1,5 +1,6 @@
 //! Vanna's oracle: the dollar value of every token a margin holds or owes.
 pub mod basis;
+pub mod gamma;
 pub mod kamino;
 pub mod market;
 pub mod perena;
@@ -149,4 +150,7 @@ pub enum OracleError {
     // Added with the Phoenix basis vaults: after every earlier variant, so existing error codes keep their numbers.
     #[msg("Account is not an allowed Phoenix basis vault, or not the share mint, asset or trader account it names")]
     InvalidBasisVault,
+    // Added with the gamma vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("Account is not an allowed gamma vault, or not the share mint, USDC account, options position, series or trader account it names")]
+    InvalidGammaVault,
 }

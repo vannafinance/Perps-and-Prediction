@@ -28,3 +28,6 @@ anchor-lang = "1.1.2"
 anchor-spl = { version = "1.1.2", features = ["token_2022"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 vanna_credit_layer = { path = "../vanna_credit_layer", features = ["no-entrypoint"] }
+# Vanna's options venue (programs/vanna_options, its own protocol): the gamma vaults' calls, valued from its
+# accounts.
+vanna_options = { path = "../vanna_options", features = ["no-entrypoint"] }
