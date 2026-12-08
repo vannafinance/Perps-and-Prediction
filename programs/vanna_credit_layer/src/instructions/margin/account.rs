@@ -56,6 +56,8 @@ pub struct UserCloseMargin<'info> {
 
 pub fn user_close_margin(ctx: Context<UserCloseMargin>) -> Result<()> {
     require!(ctx.accounts.margin_account.is_debt_free(), VannaError::OutstandingDebt);
+    // Its account at the perps venue belongs to this margin's address: empty it first, so nothing is left behind.
+    require!(!ctx.accounts.margin_account.venue_active, VannaError::VenueOpen);
     emit!(MarginClosed {
         margin_account: ctx.accounts.margin_account.key(),
         authority: ctx.accounts.authority.key(),

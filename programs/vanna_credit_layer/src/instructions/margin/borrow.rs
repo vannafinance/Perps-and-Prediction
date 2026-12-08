@@ -4,14 +4,14 @@ use crate::events::*;
 use crate::interface::AgentAccounts;
 use crate::interface::PriceChecks;
 use crate::math::{assets_to_debt_shares_up, available_lender_cash, debt_shares_to_assets_up};
-use crate::positions::{collect_holdings, split_positions, vault_amounts, PositionList, Tokens};
+use crate::positions::{collect_holdings, split_positions, split_venue, vault_amounts, PositionList, Tokens};
 use crate::state::asset_config::AssetConfig;
 use crate::state::debt_position::DebtPosition;
 use crate::state::margin_account::MarginAccount;
 use crate::state::protocol_config::{assert_protocol_action_allowed, ProtocolAction, ProtocolConfig};
 use crate::state::reserve::{assert_reserve_action_allowed, Reserve};
 use crate::token::{gross_up_for_transfer_fee, net_of_transfer_fee, transfer_measured};
-use crate::valuation::{agents_of, value_holdings, Holding};
+use crate::valuation::{agents_with, value_margin, Holding, VenueHolding};
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
@@ -101,8 +101,11 @@ pub fn user_borrow<'info>(
     let held_tokens = ctx.accounts.margin_account.held_tokens();
     let list =
         PositionList { tokens: Tokens::of(tokens), named_token: Some(asset_index), named_debt: Some(asset_index) };
-    let (positions, agent_accounts) =
-        split_positions(ctx.remaining_accounts, &ctx.accounts.margin_account, protocol, list)?;
+    let (positions, rest) = split_positions(ctx.remaining_accounts, &ctx.accounts.margin_account, protocol, list)?;
+    // A margin with an account at the perps venue passes the venue account after its groups, and the venue counts.
+    let margin = &ctx.accounts.margin_account;
+    let (venue, agent_accounts) = split_venue(rest, margin.venue_active, ctx.program_id)?;
+    let venue = venue.map(|venue| VenueHolding::of(&venue, margin.key()));
     let mut holdings =
         collect_holdings(&ctx.accounts.margin_account, protocol, positions, ctx.program_id, &clock, list)?;
     let mut observed = vault_amounts(&holdings, positions)?;
@@ -118,8 +121,9 @@ pub fn user_borrow<'info>(
         let held = if vault.is_frozen() { 0 } else { vault.amount };
         holdings.push(Holding::token(asset, held.checked_add(arriving).ok_or(VannaError::MathOverflow)?, false));
     }
-    let agents = AgentAccounts::parse(agent_accounts, &agents_of(&holdings))?;
-    let health = value_holdings(&holdings, &agents)?.borrow_health(PriceChecks::ALL, protocol.borrow_line_wad())?;
+    let agents = AgentAccounts::parse(agent_accounts, &agents_with(&holdings, venue.as_ref(), &[]))?;
+    let health = value_margin(&holdings, venue.as_ref(), &agents)?
+        .borrow_health(PriceChecks::ALL, protocol.borrow_line_wad())?;
 
     let reserve = &mut ctx.accounts.reserve;
     reserve.accounted_liquidity_assets -= assets; // within the lenders' cash, checked above

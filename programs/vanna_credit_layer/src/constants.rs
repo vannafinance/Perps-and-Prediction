@@ -63,3 +63,20 @@ pub const ALL_TOKENS: u8 = 255;
 /// A cap of this means no cap (a pool's supply or borrow cap, an asset's per-margin collateral).
 #[constant]
 pub const UNCAPPED: u64 = u64::MAX;
+
+/// The perps venue (Phoenix): its PDA seed, and the most futures positions a margin may hold open there at once.
+#[constant]
+pub const VENUE_SEED: &[u8] = b"venue";
+#[constant]
+pub const MAX_VENUE_POSITIONS: u8 = 5;
+/// The most venue calls one `public_liquidate_venue` runs: a reduce-only close per open position and the withdrawal.
+#[constant]
+pub const MAX_VENUE_LIQUIDATION_CALLS: u8 = 8;
+/// A venue liquidation's closes may cost at most this share of the positions' initial margin (500 is 5%, so at 5x a
+/// close may give up 1% of the notional against the index).
+#[constant]
+pub const VENUE_CLOSE_LOSS_BPS: u16 = 500;
+/// A margin that already owes more than it holds may give up this share of the notional instead (300 is 3%): closing
+/// at all matters more than the price.
+#[constant]
+pub const VENUE_RESCUE_BAND_BPS: u16 = 300;

@@ -1,0 +1,35 @@
+[package]
+name = "vanna_hedging_vault"
+version = "0.1.0"
+description = "Vanna hedging vaults: share vaults that hold an asset hedged on another venue: basis vaults hedged on Phoenix perpetuals, and gamma vaults writing calls on Vanna options against a Phoenix perp, one per asset (SOL, ETH, BTC)"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "vanna_hedging_vault"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "1.1.2"
+anchor-spl = "1.1.2"
+bytemuck = "1.21"
+phoenix-rise-ix = { version = "=0.6.12", features = ["solana"] }
+# The sha256 syscall: fingerprints the Phoenix trader account around a swap (B-01).
+solana-sha256-hasher = { version = "3.1", features = ["sha2"] }
+# Reads the vault's Phoenix trader account for the price-free exit (B-06).
+phoenix-rise-accounts = "=0.6.12"
+# Vanna's options venue (programs/vanna_options, its own protocol): the gamma vaults write calls on it.
+vanna_options = { path = "../vanna_options", features = ["cpi"] }
+
+[lints]
+workspace = true

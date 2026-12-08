@@ -1,7 +1,6 @@
 /**
- * A mainnet stand-in for the deploy test, as a Solidity script's `setUp()` forks mainnet: LiteSVM with the three
- * Vanna programs, the mainnet accounts the network config reads (from `tests/fixtures`), and a `Connection` the deploy
- * code talks to unchanged.
+ * A mainnet stand-in for the deploy test: LiteSVM with the three Vanna programs, the mainnet accounts the network
+ * config reads (from `tests/fixtures`), and a `Connection` the deploy code talks to unchanged.
  */
 import {
   AccountInfo,
@@ -124,8 +123,8 @@ export interface MainnetStandIn {
   markExecutable(program: PublicKey): void;
 }
 
-export function mainnetStandIn(): MainnetStandIn {
-  const svm = new LiteSVM();
+/** On `svm`: LiteSVM 0.8 by default, or another runtime behind its interface (`litesvm-kit.ts`, for SBPF v3 programs). */
+export function mainnetStandIn(svm: LiteSVM = new LiteSVM()): MainnetStandIn {
   for (const [name, id] of [["vanna_credit_layer", PROGRAM_ID], ["vanna_oracle", ORACLE], ["vanna_validator", VALIDATOR]] as const) {
     svm.addProgramFromFile(id, path.join(REPO_DIR, "target", "deploy", `${name}.so`));
   }

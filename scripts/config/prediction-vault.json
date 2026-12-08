@@ -1,0 +1,10 @@
+{
+  "resolver": "admin",
+  "keeper": "admin",
+  "maxSwapLossBps": 10,
+  "markets": {
+    "jac-jaguars": {"market": "HTX1g6exzFFHnoPypBCT3Xr7H7LFNom8jZhjZdo3PMZk", "title": "NE Patriots vs JAC Jaguars: JAC Jaguars"},
+    "miami": {"market": "BpaizvwfmCCraJJpFvsSCxPXAigULktom9FoiKiYyJJf", "title": "Columbus vs Miami: Miami"},
+    "btc-2026-high": {"market": "4jdharW9HB7FRB46qgkvy1aCyNXEAaLWzkCCx8vgbCV2", "title": "Bitcoin 2026 Year-High: Above $99,999.99"}
+  }
+}

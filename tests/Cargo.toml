@@ -11,6 +11,7 @@ publish = false
 vanna_credit_layer = { path = "../programs/vanna_credit_layer" }
 vanna_oracle = { path = "../programs/vanna_oracle", features = ["no-entrypoint"] }
 vanna_validator = { path = "../programs/vanna_validator", features = ["no-entrypoint"] }
+outcome_yield_pool = { path = "../programs/outcome_yield_pool", features = ["no-entrypoint"] }
 anchor-lang = { version = "1.1.2", features = ["init-if-needed", "event-cpi"] }
 anchor-spl = { version = "1.1.2", features = ["token_2022"] }
 bytemuck = "1"
@@ -29,6 +30,11 @@ serde_json = "1"
 solana-last-restart-slot = { version = "3.2.0", features = ["sysvar"] }
 sha2 = "0.10"
 base64 = "0.22"
+# The prediction vault's suites (`prediction_vault`).
+spl-token-2022-interface = "2.1.0"
+spl-associated-token-account-interface = "2.0.0"
+solana-transaction-error = "3.0.0"
+solana-instruction-error = "2.0.0"
 
 [[test]]
 name = "test_admin_and_lifecycle"
@@ -105,3 +111,14 @@ path = "audit_findings/main.rs"
 [[test]]
 name = "audit_findings_perena"
 path = "audit_findings/perena/main.rs"
+
+# The Prediction Earn Vault (`programs/outcome_yield_pool`) against these Vanna programs, World and Jupiter.
+[[test]]
+name = "prediction_vault"
+path = "prediction_vault/main.rs"
+
+# Phoenix perps as the venue: margin_execute through the validator, the oracle's venue price, the five-position cap
+# and the one-transaction venue liquidation, against Phoenix and Ember from the localnet fixture.
+[[test]]
+name = "phoenix"
+path = "external/phoenix/main.rs"

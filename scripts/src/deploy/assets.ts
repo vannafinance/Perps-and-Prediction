@@ -10,7 +10,7 @@ import { configIx, Ctx, fetchCore, same, Step } from "./context";
 import { kindByte, oracleOf } from "./sources";
 
 /** The price book's sources, by mint. */
-async function priceSources(ctx: Ctx): Promise<Map<string, unknown>> {
+export async function priceSources(ctx: Ctx): Promise<Map<string, unknown>> {
   const book: any = await (ctx.oracle.account as any).priceBook.fetchNullable(priceBookPda());
   const sources = new Map<string, unknown>();
   for (const source of book ? book.sources.slice(0, book.count) : []) sources.set(source.mint.toBase58(), { kind: source.kind, config: source.config });

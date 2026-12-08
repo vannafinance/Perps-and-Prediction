@@ -1,6 +1,6 @@
 //! Reading a margin's positions from an instruction's remaining accounts: each token group (its asset and its vault)
 //! and each debt group (asset, pool and the margin's debt position), checked before anything counts.
-use crate::constants::{ALL_TOKENS, ASSET_SEED, DEBT_SEED, RESERVE_SEED};
+use crate::constants::{ALL_TOKENS, ASSET_SEED, DEBT_SEED, RESERVE_SEED, VENUE_SEED};
 use crate::errors::VannaError;
 use crate::math::{accrue, debt_shares_to_assets_up};
 use crate::state::asset_config::AssetConfig;
@@ -8,6 +8,7 @@ use crate::state::debt_position::DebtPosition;
 use crate::state::margin_account::{HeldTokens, MarginAccount};
 use crate::state::protocol_config::ProtocolConfig;
 use crate::state::reserve::Reserve;
+use crate::state::venue::Venue;
 use crate::token::verify_associated_token_account;
 use crate::valuation::Holding;
 use anchor_lang::prelude::*;
@@ -109,6 +110,22 @@ pub fn split_positions<'a, 'info>(
     let len = position_accounts_len(margin, protocol, list)?;
     require!(len <= accounts.len(), VannaError::IncompletePositionAccounts);
     Ok(accounts.split_at(len))
+}
+
+/// The venue account, right after the position groups, when the instruction needs it: the margin has an account at the
+/// venue, or the call goes to it. A margin with no venue account passes nothing, so its accounts are as before.
+pub fn split_venue<'info>(
+    accounts: &'info [AccountInfo<'info>],
+    needed: bool,
+    program_id: &Pubkey,
+) -> Result<(Option<Account<'info, Venue>>, &'info [AccountInfo<'info>])> {
+    if !needed {
+        return Ok((None, accounts));
+    }
+    let (info, rest) = accounts.split_first().ok_or(VannaError::InvalidVenueAccount)?;
+    let venue = Account::<Venue>::try_from(info).map_err(|_| error!(VannaError::InvalidVenueAccount))?;
+    verify_pda(info.key, &[VENUE_SEED], venue.bump, program_id).map_err(|_| error!(VannaError::InvalidVenueAccount))?;
+    Ok((Some(venue), rest))
 }
 
 #[inline(never)]

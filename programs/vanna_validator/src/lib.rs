@@ -2,9 +2,19 @@
 //! module that knows that program's instructions; any other program, or any other instruction, is refused. For an
 //! allowed call the module names the account the margin signs as, the margin's vault the call pays from (and at most
 //! how much) and the vault it pays into. The core then holds the call to exactly that, and checks health after it.
+//!
+//! Phoenix, the perps venue, with Ember (its collateral wrapper), is the one module passed the call's accounts: it
+//! reads Phoenix's exchange, asset map and withdrawal queue to see which market an order trades and whether a
+//! withdrawal is paid now. It also reviews the closing calls a liquidation makes (`review_liquidation_call`).
+//!
+//! The Phoenix basis vaults take a margin's USDC for their shares and pay it back, in three vaults only (SOL, ETH, BTC: `basis`).
+//! The gamma vaults of the same program do too, from their idle cash, in three vaults only (SOL, ETH, BTC: `gamma`).
+pub mod basis;
+pub mod gamma;
 pub mod jupiter;
 pub mod kamino;
 pub mod perena;
+pub mod phoenix;
 
 use anchor_lang::prelude::*;
 use vanna_credit_layer::interface::{CallContext, CallPermit};
@@ -16,15 +26,25 @@ pub mod vanna_validator {
     use super::*;
 
     /// The permit for one call, from the module of the program it calls. The call's accounts come by key in
-    /// `context`, which is all a module reads.
-    pub fn review_call(_ctx: Context<ReviewCall>, context: CallContext) -> Result<CallPermit> {
+    /// `context`, which is all a module reads; for Phoenix the core also passes the call's accounts.
+    pub fn review_call<'info>(ctx: Context<'info, ReviewCall>, context: CallContext) -> Result<CallPermit> {
         let (data, accounts) = (&context.data, &context.accounts);
         match context.target_program {
             jupiter::JUPITER => jupiter::permit_for(data, accounts),
             kamino::KLEND => kamino::permit_for(data, accounts),
             perena::PERENA => perena::permit_for(data, accounts),
+            phoenix::EMBER => phoenix::ember_permit(data, accounts),
+            phoenix::PHOENIX => phoenix::owner_permit(&context, ctx.remaining_accounts),
+            basis::BASIS_PROGRAM if gamma::is_gamma_call(data) => gamma::permit_for(data, accounts),
+            basis::BASIS_PROGRAM => basis::permit_for(data, accounts),
             _ => err!(ValidatorError::UnknownProgram),
         }
+    }
+
+    /// The permit for a call a liquidation makes at the venue: only Phoenix, and only closing calls (a reduce-only
+    /// order in an allowed market, a withdrawal into the margin's own vault). The core passes the call's accounts.
+    pub fn review_liquidation_call<'info>(ctx: Context<'info, ReviewCall>, context: CallContext) -> Result<CallPermit> {
+        phoenix::liquidation_permit(&context, ctx.remaining_accounts)
     }
 }
 
@@ -63,4 +83,15 @@ pub enum ValidatorError {
     ZeroAmount,
     #[msg("A margin may not call this program")]
     UnknownProgram,
+    // Added with the Phoenix perps venue: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("A margin may not trade this Phoenix market")]
+    MarketNotAllowed,
+    #[msg("Phoenix would queue this withdrawal instead of paying it now")]
+    WithdrawWouldQueue,
+    // Added with the Phoenix basis vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("A margin may not use this basis vault")]
+    VaultNotAllowed,
+    // Added with the gamma vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("A margin may not use this gamma vault")]
+    GammaVaultNotAllowed,
 }

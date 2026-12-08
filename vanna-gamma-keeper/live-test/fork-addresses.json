@@ -1,0 +1,147 @@
+{
+  "network": "https://rpc-devnet.solana.vanna.finance",
+  "readAt": "2026-12-07T20:49:45.761Z",
+  "programs": {
+    "vannaHedgingVault": "GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr",
+    "vannaOptions": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V",
+    "phoenix": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+  },
+  "vaultProgramConfig": {
+    "address": "FiyCkH6jbMkoq6ybhJWTxDKVoUULNgwcSWjZfz1M81y4",
+    "admin": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+    "keeper": "B7rDiCsL9DAWcd144RxPAiryc6AfVMHmq5n6KtiRmU8R",
+    "usdcMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "phoenixMint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+    "paused": false
+  },
+  "optionsVenue": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy",
+  "gammaCoreShared": {
+    "config": "FiyCkH6jbMkoq6ybhJWTxDKVoUULNgwcSWjZfz1M81y4",
+    "usdcMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "phoenixMint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+    "perpAssetMap": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+    "withdrawQueue": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+    "globalVault": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+    "phoenix": {
+      "phoenixProgram": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+      "logAuthority": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+      "globalConfig": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+      "hawkeyeProgram": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj",
+      "emberProgram": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+      "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+      "emberVault": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq"
+    },
+    "options": {
+      "optionsProgram": "9QcaqHmBZ86wsu1PFGYUSJEvdWjWq2UJTscvA5i3py9V",
+      "venue": "7H8cgAGwHZ5vD3x7Fq3fjxF28FBzvt4zBUHTsfRVhLPy"
+    }
+  },
+  "phoenixTraderIndex": {
+    "globalTraderIndex": [
+      "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+    ],
+    "activeTraderBuffer": [
+      "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+    ]
+  },
+  "phoenixGlobalConfig": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+  "idl": {
+    "vannaHedgingVault": "vanna-gamma-keeper/idl/vanna_hedging_vault.json",
+    "vannaOptions": "vanna-gamma-keeper/idl/vanna_options.json"
+  },
+  "gammaVaults": {
+    "SOL": {
+      "gammaVault": "CMS7a1zRUWwQnmRDLH9eSzjqZxntAzKsdHP3QcL5u5PT",
+      "shareMint": "25RZ7bMHj8Hic6o6or1tF8EbJSTdHbXZa1XpufdDEwnw",
+      "authority": "E6WDpbPD63CnEj3acDrHMNVSphnZmynnfMikj3tXuetr",
+      "usdcAccount": "EPNg2zYTk2ZTSWV8BiRMXX7Reeupi7fxnigRwH1d59Tr",
+      "optionsPosition": "wE2QgH2GxiAeHYPhdV9SMR8nRqgLrGZSENfvR4X6Ljo",
+      "phoenixTrader": "9GWqdJT2z6h6RwS8oqoxfJbucE9Ypc9Dc7khNMb4Dcu6",
+      "phoenixAccount": "9VqcTCW8gp6K2xcZBw8ueNrNx8KBdo7nXQa935NacgxB",
+      "assetMint": "So11111111111111111111111111111111111111112",
+      "venueUnderlying": 2,
+      "phoenixAssetId": "0",
+      "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+      "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+      "priceUpdate": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "params": {
+        "maxCalls": "1500000000",
+        "callCollateralBps": 4000,
+        "minStrikeBps": 500,
+        "maxStrikeBps": 2500,
+        "maxExpirySecs": 691200,
+        "minPremiumBps": 25,
+        "optionBandBps": 2000,
+        "minIdleBps": 1000,
+        "maxDepositUsd": "100000000000",
+        "maxNavUsd": "250000000000",
+        "keeperBandBps": 20,
+        "maxRebalanceUsd": "50000000000",
+        "marginBps": 5000,
+        "depositsOpen": true
+      }
+    },
+    "ETH": {
+      "gammaVault": "3ebQy2CuEFVT1X75zGHhkBLKXyjaxyVzTKm6UiYUmcTg",
+      "shareMint": "ETJ6BcCauqaFTK6RoCfJTaFstPLs5eHRW1Gm8KJVfWro",
+      "authority": "4ovfYB2Gn6LpqCWsSLk5gm5ZYaGtpEMgtK7GSzsyNa9W",
+      "usdcAccount": "H1LTAyzrWPLCxjmXfWpDicdmTtvjJDAscMWoKJnikca5",
+      "optionsPosition": "EKJ97UEj9HPN4hUM1GsXaBVcFichTffZ9upDxKMD9KVZ",
+      "phoenixTrader": "81yHYZjemBHg7ByWRGkiM92s3RadiwAZHEvSV9AxvHns",
+      "phoenixAccount": "Gqt82kaanXttLayDXxrSQtgTMdbLxA19fTR8VfMH81fL",
+      "assetMint": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+      "venueUnderlying": 0,
+      "phoenixAssetId": "2",
+      "orderbook": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+      "splineCollection": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+      "priceUpdate": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+      "params": {
+        "maxCalls": "70000000",
+        "callCollateralBps": 4000,
+        "minStrikeBps": 500,
+        "maxStrikeBps": 2500,
+        "maxExpirySecs": 691200,
+        "minPremiumBps": 25,
+        "optionBandBps": 2000,
+        "minIdleBps": 1000,
+        "maxDepositUsd": "100000000000",
+        "maxNavUsd": "250000000000",
+        "keeperBandBps": 20,
+        "maxRebalanceUsd": "50000000000",
+        "marginBps": 5000,
+        "depositsOpen": true
+      }
+    },
+    "BTC": {
+      "gammaVault": "t42oZ99YjyDrpYbZREoVJcWAevBT3AkSpGoXR4BjC39",
+      "shareMint": "9p8REGL9azFNpzqXKQLUCsCtV4SzbdXhy69VEMq7WbTT",
+      "authority": "GB1sbk4FouAtQscCRnCGWgLVf37rqgxXMfXqaYw27BxW",
+      "usdcAccount": "33hQGujCsAXAvnXH5jT3wz4f6oeyjgc15K5W7KzCzfGx",
+      "optionsPosition": "CjYfCBNY3Ju1PQct1XzimYe1BiU512oWPRCJDtvNSZKF",
+      "phoenixTrader": "AJLCLxqAWVuD5xnEhiKsXVDYdgrPpG1c1RZ9auGqsuzk",
+      "phoenixAccount": "8W8E65MqG1uVo7TRxLaNdbjeVJmk2gCA3gW398k8Cd2A",
+      "assetMint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+      "venueUnderlying": 1,
+      "phoenixAssetId": "1",
+      "orderbook": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+      "splineCollection": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+      "priceUpdate": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+      "params": {
+        "maxCalls": "2500000",
+        "callCollateralBps": 4000,
+        "minStrikeBps": 500,
+        "maxStrikeBps": 2500,
+        "maxExpirySecs": 691200,
+        "minPremiumBps": 25,
+        "optionBandBps": 2000,
+        "minIdleBps": 1000,
+        "maxDepositUsd": "100000000000",
+        "maxNavUsd": "250000000000",
+        "keeperBandBps": 20,
+        "maxRebalanceUsd": "50000000000",
+        "marginBps": 5000,
+        "depositsOpen": true
+      }
+    }
+  }
+}

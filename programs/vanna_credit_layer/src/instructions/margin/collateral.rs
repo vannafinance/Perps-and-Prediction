@@ -2,12 +2,12 @@ use crate::constants::*;
 use crate::errors::VannaError;
 use crate::events::*;
 use crate::interface::{AgentAccounts, PriceChecks};
-use crate::positions::{collect_holdings, split_positions, vault_amounts, PositionList, Tokens};
+use crate::positions::{collect_holdings, split_positions, split_venue, vault_amounts, PositionList, Tokens};
 use crate::state::asset_config::AssetConfig;
 use crate::state::margin_account::MarginAccount;
 use crate::state::protocol_config::{assert_protocol_action_allowed, ProtocolAction, ProtocolConfig};
 use crate::token::{transfer, transfer_measured};
-use crate::valuation::{agents_of, value_holdings, Holding};
+use crate::valuation::{agents_with, value_margin, Holding, VenueHolding};
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
@@ -110,12 +110,14 @@ fn lifts_over_the_line<'info>(ctx: &Context<'info, UserDepositCollateral<'info>>
     let (margin, protocol, asset) =
         (&ctx.accounts.margin_account, &ctx.accounts.protocol_config, &ctx.accounts.asset_config);
     let list = PositionList { tokens: Tokens::Held, named_token: Some(asset.asset_index), named_debt: None };
-    let (positions, agent_accounts) = split_positions(ctx.remaining_accounts, margin, protocol, list)?;
+    let (positions, rest) = split_positions(ctx.remaining_accounts, margin, protocol, list)?;
+    let (venue, agent_accounts) = split_venue(rest, margin.venue_active, ctx.program_id)?;
+    let venue = venue.map(|venue| VenueHolding::of(&venue, margin.key()));
     let mut holdings = collect_holdings(margin, protocol, positions, ctx.program_id, &Clock::get()?, list)?;
     holdings.push(Holding::token(asset, vault_amount, false));
-    let agents = AgentAccounts::parse(agent_accounts, &agents_of(&holdings))?;
+    let agents = AgentAccounts::parse(agent_accounts, &agents_with(&holdings, venue.as_ref(), &[]))?;
     let line = protocol.health_line_wad();
-    let health = value_holdings(&holdings, &agents)?.liquidation_health()?;
+    let health = value_margin(&holdings, venue.as_ref(), &agents)?.liquidation_health()?;
     require!(!health.is_liquidatable(line), VannaError::HealthFactorTooLow);
     Ok(())
 }
@@ -181,8 +183,10 @@ pub fn user_withdraw_collateral<'info>(
     } else {
         let protocol = &ctx.accounts.protocol_config;
         let list = PositionList { tokens: Tokens::of(tokens), named_token: Some(asset_index), named_debt: None };
-        let (positions, agent_accounts) =
-            split_positions(ctx.remaining_accounts, &ctx.accounts.margin_account, protocol, list)?;
+        let margin = &ctx.accounts.margin_account;
+        let (positions, rest) = split_positions(ctx.remaining_accounts, margin, protocol, list)?;
+        let (venue, agent_accounts) = split_venue(rest, margin.venue_active, ctx.program_id)?;
+        let venue = venue.map(|venue| VenueHolding::of(&venue, margin.key()));
         let mut holdings =
             collect_holdings(&ctx.accounts.margin_account, protocol, positions, ctx.program_id, &clock, list)?;
         observed.extend(vault_amounts(&holdings, positions)?);
@@ -190,8 +194,8 @@ pub fn user_withdraw_collateral<'info>(
         if protocol.is_allowed_token(asset_index) && held.holds(asset_index) {
             holdings.push(Holding::token(&ctx.accounts.asset_config, projected_amount, false));
         }
-        let agents = AgentAccounts::parse(agent_accounts, &agents_of(&holdings))?;
-        value_holdings(&holdings, &agents)?
+        let agents = AgentAccounts::parse(agent_accounts, &agents_with(&holdings, venue.as_ref(), &[]))?;
+        value_margin(&holdings, venue.as_ref(), &agents)?
             .borrow_health(PriceChecks::ALL, protocol.borrow_line_wad())?
             .health_factor_wad
     };

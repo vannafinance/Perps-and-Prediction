@@ -1,14 +1,15 @@
 use crate::constants::*;
 use crate::errors::VannaError;
 use crate::events::*;
-use crate::interface::{review, AgentAccounts, CallContext, CallPermit, PriceChecks};
+use crate::interface::{review, review_venue, AgentAccounts, CallContext, CallPermit, PriceChecks};
 use crate::positions::{
-    collect_holdings, refresh_token_amounts, split_positions, token_amount, PositionList, Tokens, COLLATERAL_GROUP_LEN,
+    collect_holdings, refresh_token_amounts, split_positions, split_venue, token_amount, PositionList, Tokens,
+    COLLATERAL_GROUP_LEN,
 };
 use crate::state::integration::Integration;
 use crate::state::margin_account::MarginAccount;
 use crate::state::protocol_config::{assert_protocol_action_allowed, ProtocolAction, ProtocolConfig};
-use crate::valuation::{agents_of, value_holdings, Holding};
+use crate::valuation::{agents_with, value_margin, Holding, VenueHolding};
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
@@ -70,11 +71,19 @@ pub fn margin_execute<'info>(
     require!(count <= ctx.remaining_accounts.len(), VannaError::InvalidCallAccounts);
     let (call, rest) = ctx.remaining_accounts.split_at(count);
     let list = PositionList::all(Tokens::of(tokens));
-    let (groups, agent_accounts) = split_positions(rest, margin, protocol, list)?;
+    let (groups, rest) = split_positions(rest, margin, protocol, list)?;
+    // A call to the perps venue, or any call by a margin with an account there, also passes the venue account (after
+    // the groups) and values the margin's account at the venue. Every other margin passes the accounts it always did.
+    let venue_call = accounts.integration.is_venue;
+    let (venue, agent_accounts) = split_venue(rest, venue_call || margin.venue_active, ctx.program_id)?;
+    if let Some(venue) = venue.as_ref().filter(|_| venue_call) {
+        require_keys_eq!(venue.program_id, accounts.target_program.key(), VannaError::InvalidVenueAccount);
+    }
+    let venue = venue.map(|venue| VenueHolding::of(&venue, margin_key));
     let clock = Clock::get()?;
     let mut holdings = collect_holdings(margin, protocol, groups, ctx.program_id, &clock, list)?;
     let validator = accounts.validator.key();
-    let agents = AgentAccounts::parse(agent_accounts, &agents_of(&holdings))?;
+    let agents = AgentAccounts::parse(agent_accounts, &agents_with(&holdings, venue.as_ref(), &[]))?;
 
     let context = CallContext {
         target_program: accounts.target_program.key(),
@@ -83,11 +92,20 @@ pub fn margin_execute<'info>(
         margin: margin_key,
         authority: authority_key,
     };
-    let permit = review(&accounts.validator, &context)?;
+    let permit = match venue_call {
+        // The venue's validator is passed the call's accounts: it reads Phoenix's asset map to see the market traded.
+        true => review_venue(&accounts.validator, call, &context)?,
+        false => review(&accounts.validator, &context)?,
+    };
     // A disabled integration refuses every call that may spend from the margin (a swap, a deposit, a withdrawal
     // that hands back a receipt); only calls that spend nothing still go through.
     let enabled = accounts.integration.enabled;
     require!(enabled || permit.tokens_out.is_empty(), VannaError::IntegrationDisabled);
+    // A venue call is valued before it runs too: the checks after it compare the exposure.
+    let venue_before = match (venue_call, venue.as_ref()) {
+        (true, Some(venue)) => value_margin(&[], Some(venue), &agents)?.venue,
+        _ => None,
+    };
     check_bindings(&permit, call, &margin_key)?;
     let token_groups = &groups[..holdings.iter().filter(|h| h.is_token()).count() * COLLATERAL_GROUP_LEN];
     let tokens_in = resolve_tokens(&permit.tokens_in, call, token_groups, &holdings, &margin_key)?;
@@ -105,7 +123,17 @@ pub fn margin_execute<'info>(
         held.hold(index)?;
     }
     let observed = refresh_token_amounts(&mut holdings, groups, &held)?;
-    let valuation = value_holdings(&holdings, &agents)?;
+    let valuation = value_margin(&holdings, venue.as_ref(), &agents)?;
+    if let (true, Some(after)) = (venue_call, valuation.venue) {
+        // At most `MAX_VENUE_POSITIONS` futures positions open at once.
+        require!(after.positions <= MAX_VENUE_POSITIONS, VannaError::TooManyVenuePositions);
+        // More exposure only while the venue is switched on, and only while the venue account's equity covers every
+        // position's initial margin at its market's leverage cap. Reducing is always allowed.
+        if after.notional > venue_before.unwrap_or_default().notional {
+            require!(enabled, VannaError::VenueExposureIncreased);
+            require!(after.value >= after.initial_margin, VannaError::VenueLeverageTooHigh);
+        }
+    }
     let health = valuation.exec_health()?;
     if !health.is_above(protocol.borrow_line_wad()) {
         return Err(valuation.refusal(PriceChecks::ALL));
@@ -114,6 +142,9 @@ pub fn margin_execute<'info>(
     let program_id = accounts.integration.program_id;
     let margin = &mut ctx.accounts.margin_account;
     margin.commit_held_tokens(held, &limit, &added, &observed)?;
+    if let Some(price) = valuation.venue {
+        margin.venue_active = price.open;
+    }
 
     let event_sequence = margin.next_event_sequence()?;
     emit_cpi!(MarginExecuted {

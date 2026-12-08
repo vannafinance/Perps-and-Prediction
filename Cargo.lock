@@ -655,6 +655,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "az"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be5eb007b7cacc6c660343e96f650fedf4b5a77512399eb952ca6642cf8d13f7"
+
+[[package]]
 name = "base16ct"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1491,6 +1497,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "059c31d7d36c43fe39d89e55711858b4da8be7eb6dabac23c7289b1a19489406"
 
 [[package]]
+name = "fixed"
+version = "1.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "707070ccf8c4173548210893a0186e29c266901b71ed20cd9e2ca0193dfe95c3"
+dependencies = [
+ "az",
+ "bytemuck",
+ "half",
+ "typenum",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1605,6 +1623,17 @@ dependencies = [
  "ff",
  "rand_core 0.6.4",
  "subtle",
+]
+
+[[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "zerocopy",
 ]
 
 [[package]]
@@ -2162,6 +2191,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
+name = "outcome_yield_pool"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2192,6 +2229,12 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35fb2e5f958ec131621fdd531e9fc186ed768cbe395337403ae56c17a74c68ec"
+
+[[package]]
+name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
@@ -2218,6 +2261,51 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2fd23b938276f14057220b707937bcb42fa76dda7560e57a2da30cb52d557937"
 dependencies = [
  "num 0.2.1",
+]
+
+[[package]]
+name = "phoenix-rise-accounts"
+version = "0.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5935fbffbb20cc6f168a11bfca4519797f65ad34fa027fd80c3e2ee00bc7866e"
+dependencies = [
+ "borsh 1.8.1",
+ "bytemuck",
+ "phoenix-rise-math",
+ "sha2-const-stable",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "phoenix-rise-ix"
+version = "0.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1caf50f4aaf7ec8689a7c3bf49d17f733b4dcc3f73204c9d7e6d1efa2ee187"
+dependencies = [
+ "borsh 1.8.1",
+ "bytemuck",
+ "phoenix-rise-math",
+ "sha2 0.10.9",
+ "sha2-const-stable",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "phoenix-rise-math"
+version = "0.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3c26875c5a22a98b4b085ee9cb0d045dc60f0ad0f2bbd1f9fbd2228c2e0d760"
+dependencies = [
+ "borsh 1.8.1",
+ "bytemuck",
+ "fixed",
+ "pastey 0.1.1",
+ "rust_decimal",
+ "sha2-const-stable",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -2535,6 +2623,23 @@ checksum = "f8dd2a808d456c4a54e300a23e9f5a67e122c3024119acbfd73e3bf664491cb2"
 dependencies = [
  "hmac",
  "subtle",
+]
+
+[[package]]
+name = "rust_decimal"
+version = "1.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
+dependencies = [
+ "arrayvec",
+ "borsh 1.8.1",
+ "bytes",
+ "num-traits",
+ "rand 0.8.8",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -5466,10 +5571,12 @@ dependencies = [
  "bytemuck",
  "flate2",
  "litesvm",
+ "outcome_yield_pool",
  "pyth-solana-receiver-sdk",
  "serde_json",
  "sha2 0.10.9",
  "solana-account 3.4.0",
+ "solana-instruction-error",
  "solana-keypair",
  "solana-last-restart-slot 3.2.0",
  "solana-message 3.1.0",
@@ -5477,6 +5584,9 @@ dependencies = [
  "solana-signer",
  "solana-system-interface 3.3.0",
  "solana-transaction",
+ "solana-transaction-error 3.4.0",
+ "spl-associated-token-account-interface",
+ "spl-token-2022-interface",
  "spl-token-interface",
  "vanna_credit_layer",
  "vanna_oracle",
@@ -5492,6 +5602,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanna_hedging_vault"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "bytemuck",
+ "phoenix-rise-accounts",
+ "phoenix-rise-ix",
+ "solana-sha256-hasher 3.1.0",
+ "vanna_options",
+]
+
+[[package]]
+name = "vanna_options"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "litesvm",
+ "pyth-solana-receiver-sdk",
+ "solana-account 3.4.0",
+ "solana-keypair",
+ "solana-message 3.1.0",
+ "solana-program-pack 3.1.0",
+ "solana-signer",
+ "solana-transaction",
+ "spl-token-interface",
+]
+
+[[package]]
 name = "vanna_oracle"
 version = "0.1.0"
 dependencies = [
@@ -5499,6 +5639,7 @@ dependencies = [
  "anchor-spl",
  "bytemuck",
  "vanna_credit_layer",
+ "vanna_options",
 ]
 
 [[package]]
@@ -5507,6 +5648,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "vanna_credit_layer",
+ "vanna_oracle",
 ]
 
 [[package]]
@@ -5551,6 +5693,7 @@ dependencies = [
  "cfg-if",
  "once_cell",
  "rustversion",
+ "serde",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
 ]
@@ -5625,7 +5768,7 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bfc6339f1ba427bf7ad7c42403b28e524832ba2ddb5eef1bb2cc3b85db6b7b75"
 dependencies = [
- "pastey",
+ "pastey 0.2.3",
  "proc-macro2",
  "quote",
  "thiserror 2.0.20",

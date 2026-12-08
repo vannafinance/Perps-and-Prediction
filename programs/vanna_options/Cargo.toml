@@ -1,0 +1,39 @@
+[package]
+name = "vanna_options"
+version = "0.1.0"
+description = "Vanna options: a standalone options venue (intents, escrow, buffer, series, settlement), hedged on Derive. Any wallet or protocol PDA can hold positions; Vanna margins use it through Vanna's integration."
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "vanna_options"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "1.1.2"
+anchor-spl = { version = "1.1.2", features = ["token_2022"] }
+pyth-solana-receiver-sdk = "2.0.0"
+
+# tests/standalone.rs: the venue on its own, in LiteSVM (run `anchor build` first).
+[dev-dependencies]
+litesvm = "0.10.0"
+solana-account = "3.4.0"
+solana-keypair = "3.0.1"
+solana-message = "3.0.1"
+solana-program-pack = "3.1.0"
+solana-signer = "3.0.0"
+solana-transaction = "3.0.2"
+spl-token-interface = "2.0.0"
+
+[lints]
+workspace = true

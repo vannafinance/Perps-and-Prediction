@@ -191,6 +191,34 @@ pub struct IntegrationRegistered {
     pub timestamp: i64,
 }
 
+/// The perps venue: its program, the oracle that values a margin's account there and the token it pays out in.
+#[event]
+pub struct VenueRegistered {
+    pub venue: Pubkey,
+    pub program_id: Pubkey,
+    pub oracle: Pubkey,
+    pub collateral_mint: Pubkey,
+    pub timestamp: i64,
+}
+
+/// A liquidator closed every futures position of a margin at its venue and withdrew its collateral there into the
+/// margin's vault, in `calls` venue calls. Values are in USD at 9 decimals, at the prices the liquidation read.
+#[event]
+pub struct VenueLiquidated {
+    pub margin_account: Pubkey,
+    pub liquidator: Pubkey,
+    pub calls: u8,
+    pub positions_closed: u8,
+    pub venue_value_before: u128,
+    pub venue_value_after: u128,
+    pub collateral_withdrawn: u64,
+    pub collateral_value: u128,
+    pub debt_value: u128,
+    pub venue_open: bool,
+    pub event_sequence: u64,
+    pub timestamp: i64,
+}
+
 #[event]
 pub struct MarginExecuted {
     pub margin_account: Pubkey,

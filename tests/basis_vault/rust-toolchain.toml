@@ -1,0 +1,5 @@
+# LiteSVM 0.16 needs Rust 1.93 or later; the programs themselves still build with cargo build-sbf.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

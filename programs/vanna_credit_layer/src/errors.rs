@@ -110,4 +110,25 @@ pub enum VannaError {
     UnpricedCollateral,
     #[msg("This update changes an asset, a pool or an integration: pass its account")]
     MissingConfigAccount,
+    // Added with the perps venue (Phoenix): after every earlier variant, so existing error codes keep their numbers.
+    #[msg("The venue account is missing, or is not the registered venue for this program")]
+    InvalidVenueAccount,
+    #[msg("A margin may hold at most MAX_VENUE_POSITIONS (5) futures positions open at its venue")]
+    TooManyVenuePositions,
+    #[msg("The integration is switched off: a venue call may only reduce the margin's exposure")]
+    VenueExposureIncreased,
+    #[msg("The margin still has futures positions open at its venue: liquidate the venue first")]
+    VenuePositionsOpen,
+    #[msg("The margin has no account at its venue")]
+    VenueNotActive,
+    #[msg("The margin still has an account at its venue: close it first")]
+    VenueOpen,
+    #[msg("Closing the venue would leave a solvent margin owing more than it holds")]
+    VenueLiquidationCreatesBadDebt,
+    #[msg("Pass between one and MAX_VENUE_LIQUIDATION_CALLS venue calls")]
+    InvalidVenueCalls,
+    #[msg("The venue account's equity no longer covers the initial margin of its positions at each market's cap")]
+    VenueLeverageTooHigh,
+    #[msg("A venue liquidation's closes gave up more than the band allows")]
+    VenueCloseOutsideBand,
 }

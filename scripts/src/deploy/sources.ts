@@ -6,8 +6,13 @@ import { protocolProgram } from "../protocols";
 import { PERENA } from "../protocols/perena";
 
 /** Which source prices a token (`SourceKind`), and the byte the price book stores for it. */
-export type SourceKind = { market: Record<string, never> } | { kamino: Record<string, never> } | { perena: Record<string, never> };
-const SOURCE_KIND_BYTE = { market: 1, kamino: 2, perena: 3 } as const;
+export type SourceKind =
+  | { market: Record<string, never> }
+  | { kamino: Record<string, never> }
+  | { perena: Record<string, never> }
+  | { phoenixBasis: Record<string, never> }
+  | { phoenixGamma: Record<string, never> };
+const SOURCE_KIND_BYTE = { market: 1, kamino: 2, perena: 3, phoenixBasis: 4, phoenixGamma: 5 } as const;
 
 export function kindByte(kind: SourceKind): number {
   return SOURCE_KIND_BYTE[Object.keys(kind)[0] as keyof typeof SOURCE_KIND_BYTE];
@@ -20,7 +25,7 @@ export function receiptProgram(name: string): PublicKey {
 }
 
 /** An `OracleConfig` with nothing set; each source fills in only its own fields. */
-function emptyOracleConfig() {
+export function emptyOracleConfig() {
   return {
     scopePrices: PublicKey.default,
     scopeChain: chain(),

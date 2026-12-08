@@ -1,8 +1,7 @@
 /**
- * The deploy, as a Solidity deploy script's `run()`: the phases in order (protocol, assets, pools, integrations,
- * treasury), each printed as it goes, then what is live. Each phase compares the chain with the network config and
- * returns only what differs, so a fresh chain gets the whole deploy and a live one only its changes; re-running it
- * is safe.
+ * The deploy's `run()`: the phases in order (protocol, assets, pools, integrations, treasury), each printed as it goes,
+ * then what is live. Each phase compares the chain with the network config and returns only what differs, so a fresh
+ * chain gets the whole deploy and a live one only its changes; re-running it is safe.
  */
 import { ComputeBudgetProgram } from "@solana/web3.js";
 import * as fs from "node:fs";
