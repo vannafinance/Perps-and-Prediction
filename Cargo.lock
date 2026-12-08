@@ -5611,6 +5611,24 @@ dependencies = [
  "phoenix-rise-accounts",
  "phoenix-rise-ix",
  "solana-sha256-hasher 3.1.0",
+ "vanna_options",
+]
+
+[[package]]
+name = "vanna_options"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "litesvm",
+ "pyth-solana-receiver-sdk",
+ "solana-account 3.4.0",
+ "solana-keypair",
+ "solana-message 3.1.0",
+ "solana-program-pack 3.1.0",
+ "solana-signer",
+ "solana-transaction",
+ "spl-token-interface",
 ]
 
 [[package]]
@@ -5621,6 +5639,7 @@ dependencies = [
  "anchor-spl",
  "bytemuck",
  "vanna_credit_layer",
+ "vanna_options",
 ]
 
 [[package]]
