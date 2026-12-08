@@ -59,6 +59,37 @@ pub const MAX_REBALANCE_USD: u64 = 500_000_000_000;
 #[constant]
 pub const MIN_MARGIN_BPS: u16 = 1_000;
 
+// ---------------------------------------------------------------- gamma vaults (short calls, long perp)
+
+#[constant]
+pub const GAMMA_VAULT_SEED: &[u8] = b"gamma_vault";
+/// A holder's queued withdrawal from a gamma vault: `["withdrawal", gamma_vault, user]`.
+#[constant]
+pub const WITHDRAWAL_SEED: &[u8] = b"withdrawal";
+/// Option series a gamma vault may hold at once: this week's and next week's while it rolls. Every valuation reads
+/// each one, so this also bounds the accounts a deposit, a withdrawal and the oracle need.
+pub const MAX_GAMMA_SERIES: usize = 2;
+/// Ceilings on a gamma vault's settings that the admin cannot pass without a program upgrade:
+/// - the collateral each written call keeps, in bps of spot (the venue asks for 25% at least);
+/// - how far out of the money and how far out in time a call may be written;
+/// - how far above the venue's mark the keeper may buy a call back.
+#[constant]
+pub const MIN_CALL_COLLATERAL_BPS: u16 = 2_500;
+#[constant]
+pub const MAX_CALL_COLLATERAL_BPS: u16 = 10_000;
+#[constant]
+pub const MAX_STRIKE_BPS: u16 = 5_000;
+#[constant]
+pub const MAX_GAMMA_EXPIRY_SECS: u32 = 8 * 86_400;
+#[constant]
+pub const MAX_OPTION_BAND_BPS: u16 = 2_000;
+/// Vanna's options venue: its program and its configuration account, where a gamma vault writes its calls. In the
+/// IDL for the deploy script; the program checks both against `vanna_options` itself.
+#[constant]
+pub const OPTIONS_PROGRAM: Pubkey = vanna_options::ID;
+#[constant]
+pub const OPTIONS_VENUE: Pubkey = vanna_options::state::VENUE;
+
 // ---------------------------------------------------------------- accounts
 
 /// Protocol-wide roles and the Phoenix accounts every vault shares.
@@ -192,6 +223,98 @@ pub fn authority_address(basis_vault: &Pubkey, nonce: u64) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[AUTHORITY_SEED, basis_vault.as_ref(), &nonce.to_le_bytes()], &crate::ID)
 }
 
+/// A gamma vault's settings: the admin's caps on what the keeper may do with the vault's money. Each is checked on
+/// chain, so a stolen keeper key can only trade within them.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, Default, PartialEq, Eq, InitSpace)]
+pub struct GammaParams {
+    /// Most calls the vault may have written or be writing at once, in contracts (6 dp: 1,000,000 is one whole
+    /// asset).
+    pub max_calls: u64,
+    /// USDC each written call keeps as collateral, in bps of spot: 4,000 posts $1,400 a call at $3,500, against the
+    /// venue's 25% minimum, so a rally has room before the venue's 15% maintenance line.
+    pub call_collateral_bps: u16,
+    /// A call's strike must be this far above spot at least and at most, in bps: out of the money, near 0.33 delta.
+    pub min_strike_bps: u16,
+    pub max_strike_bps: u16,
+    /// Latest expiry a call may have, in seconds from now: a weekly roll.
+    pub max_expiry_secs: u32,
+    /// Least premium a write may accept, in bps of spot per contract.
+    pub min_premium_bps: u16,
+    /// Most the keeper may offer to buy a call back, in bps above the venue's fresh mark.
+    pub option_band_bps: u16,
+    /// Idle USDC the vault keeps for instant withdrawals, in bps of its value: writing calls and funding Phoenix may
+    /// not take it below this (on top of what queued withdrawals are owed).
+    pub min_idle_bps: u16,
+    /// Most one deposit may add, and most the vault may be worth after a deposit (USD, 6 dp).
+    pub max_deposit_usd: u64,
+    pub max_nav_usd: u64,
+    /// The keeper's band around Phoenix's mark for the long perp, and the perp volume it may add per day (USD, 6 dp).
+    pub keeper_band_bps: u16,
+    pub max_rebalance_usd: u64,
+    /// Phoenix effective collateral the vault keeps per dollar of perp, in bps: growing the long and taking USDC out
+    /// of Phoenix may not take it below this.
+    pub margin_bps: u16,
+    pub deposits_open: bool,
+}
+
+/// One gamma vault per asset (SOL, ETH, BTC). Depositors get its shares for USDC, with no trade. The keeper writes
+/// out-of-the-money weekly calls on Vanna's options venue (`vanna_options`) and holds a long perp on Phoenix against
+/// them (about one perp for three calls): short gamma, paid by the premiums. The vault never holds the asset itself.
+///
+/// What a share is worth is the vault's value over its supply: its idle USDC, its Phoenix account and its options
+/// position (escrowed USDC and the calls' collateral, less what buying the calls back would cost). Vanna's oracle reads
+/// this account at fixed offsets (`vanna_oracle::gamma`), so a field is only ever added at the end.
+#[account]
+#[derive(InitSpace)]
+pub struct GammaVault {
+    /// The asset the calls and the perp are on; the vault's seed. Never held.
+    pub asset_mint: Pubkey,
+    pub share_mint: Pubkey,
+    /// The data-less authority PDA: the Phoenix trader, the options position's owner, the share mint's authority.
+    pub authority: Pubkey,
+    /// The authority's USDC account: the vault's idle cash, where every options payout lands.
+    pub usdc_account: Pubkey,
+    pub phoenix_account: Pubkey,
+    pub trader_account: Pubkey,
+    /// The authority's position on the options venue.
+    pub options_position: Pubkey,
+    /// The asset's index on the options venue (its Pyth feed there).
+    pub underlying: u8,
+    /// The Phoenix market of the long perp.
+    pub asset_id: u32,
+    pub orderbook: Pubkey,
+    pub spline_collection: Pubkey,
+    pub base_lot_decimals: u8,
+    pub tick_size: u64,
+    pub params: GammaParams,
+    /// The keeper's perp volume bucket, as `BasisVault`'s.
+    pub rebalance_window_start: i64,
+    pub rebalance_window_usd: u64,
+    /// Shares waiting in the withdrawal queue: held in the authority's share account until paid.
+    pub queued_shares: u64,
+    pub bump: u8,
+    pub authority_nonce: [u8; 8],
+    pub authority_bump: u8,
+}
+
+impl GammaVault {
+    pub fn authority_seeds<'a>(&'a self, gamma_vault: &'a Pubkey) -> [&'a [u8]; 4] {
+        [AUTHORITY_SEED, gamma_vault.as_ref(), &self.authority_nonce, std::slice::from_ref(&self.authority_bump)]
+    }
+}
+
+/// A holder's withdrawal waiting for cash: their shares sit in the vault authority's share account, still part of
+/// the supply and still carrying the vault's gains and losses, until anyone pays them at the vault's value then.
+#[account]
+#[derive(InitSpace)]
+pub struct WithdrawalRequest {
+    pub gamma_vault: Pubkey,
+    pub user: Pubkey,
+    pub shares: u64,
+    pub requested_at: i64,
+    pub bump: u8,
+}
+
 // ---------------------------------------------------------------- errors
 
 #[error_code]
@@ -266,6 +389,31 @@ pub enum VaultError {
     PhoenixDepositCooldown,
     #[msg("The vault holds a position on Phoenix: use withdraw")]
     PositionOpen,
+    // Added with the gamma vaults: after every earlier variant, so existing error codes keep their numbers.
+    #[msg("An option leg has no fresh mark, or waits for settlement: the vault cannot be priced now")]
+    OptionMarkStale,
+    #[msg("The vault's idle USDC cannot pay this now: queue the withdrawal")]
+    NotEnoughIdle,
+    #[msg("The series is not a call on the vault's asset within its strike and expiry limits")]
+    SeriesNotAllowed,
+    #[msg("The vault would write more calls than its cap")]
+    TooManyCalls,
+    #[msg("The vault would hold more option series than it may")]
+    TooManySeries,
+    #[msg("The premium is below the vault's floor")]
+    PremiumTooLow,
+    #[msg("The collateral is below what the vault keeps per call")]
+    CollateralTooLow,
+    #[msg("The perp long would pass the calls the vault has written, or turn short")]
+    PerpOutOfRange,
+    #[msg("Account is not the options venue's, or not the vault's position, series or price feed there")]
+    InvalidOptionsAccount,
+    #[msg("The vault holds an option leg it never opens")]
+    UnexpectedOptionLeg,
+    #[msg("The deposit would take the vault past its cap")]
+    NavCapReached,
+    #[msg("A written call costs the vault at most the collateral behind it: no more is paid to buy it back or added to it")]
+    BeyondCollateral,
 }
 
 // ---------------------------------------------------------------- events
@@ -351,4 +499,110 @@ pub struct ConfigSet {
 pub struct VaultUpdated {
     pub basis_vault: Pubkey,
     pub params: crate::instructions::VaultParams,
+}
+
+// ---------------------------------------------------------------- gamma vault events
+
+#[event]
+pub struct GammaVaultCreated {
+    pub gamma_vault: Pubkey,
+    pub asset_mint: Pubkey,
+    pub share_mint: Pubkey,
+    pub trader_account: Pubkey,
+    pub options_position: Pubkey,
+    pub asset_id: u32,
+    pub underlying: u8,
+}
+
+#[event]
+pub struct GammaVaultUpdated {
+    pub gamma_vault: Pubkey,
+    pub params: GammaParams,
+}
+
+#[event]
+pub struct GammaDepositsSet {
+    pub gamma_vault: Pubkey,
+    pub open: bool,
+    pub by: Pubkey,
+}
+
+#[event]
+pub struct GammaDeposited {
+    pub gamma_vault: Pubkey,
+    pub user: Pubkey,
+    pub usdc_amount: u64,
+    pub shares: u64,
+    /// The vault's value a deposit is priced at (USD, 6 dp): calls at the venue's mark.
+    pub nav_usd: u64,
+}
+
+#[event]
+pub struct GammaWithdrawn {
+    pub gamma_vault: Pubkey,
+    pub user: Pubkey,
+    pub shares: u64,
+    pub usdc_out: u64,
+    /// The vault's value a withdrawal is priced at (USD, 6 dp): calls at what buying them back would cost.
+    pub nav_usd: u64,
+    /// True when a queued withdrawal was paid.
+    pub queued: bool,
+}
+
+#[event]
+pub struct WithdrawalQueued {
+    pub gamma_vault: Pubkey,
+    pub user: Pubkey,
+    pub shares: u64,
+    pub queued_shares: u64,
+}
+
+#[event]
+pub struct WithdrawalCancelled {
+    pub gamma_vault: Pubkey,
+    pub user: Pubkey,
+    pub shares: u64,
+}
+
+#[event]
+pub struct CallsWritten {
+    pub gamma_vault: Pubkey,
+    pub series: Pubkey,
+    pub amount: u64,
+    pub min_usdc: u64,
+    pub collateral: u64,
+    pub spot: u64,
+}
+
+#[event]
+pub struct CallsCovered {
+    pub gamma_vault: Pubkey,
+    pub series: Pubkey,
+    pub amount: u64,
+    pub max_usdc: u64,
+}
+
+#[event]
+pub struct CallCollateralAdded {
+    pub gamma_vault: Pubkey,
+    pub series: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct PerpHedged {
+    pub gamma_vault: Pubkey,
+    /// Base lots bought (positive) or sold (negative).
+    pub lots: i64,
+    pub position_lots: i64,
+    /// The written calls, in base lots, the long may reach.
+    pub call_lots: u64,
+}
+
+#[event]
+pub struct PhoenixMarginMoved {
+    pub gamma_vault: Pubkey,
+    /// True when idle USDC went into Phoenix.
+    pub into_phoenix: bool,
+    pub amount: u64,
 }

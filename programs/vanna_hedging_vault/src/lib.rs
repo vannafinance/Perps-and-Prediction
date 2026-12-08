@@ -16,6 +16,10 @@
 //! Each vault has caps: its short's notional, the asset it holds, its share of the market's
 //! open interest and the size of one deposit.
 //!
+//! Gamma vaults sit beside them, one per asset too: users deposit USDC for shares with no trade, and the keeper writes
+//! out-of-the-money weekly calls on Vanna's options venue (`options`) with a Phoenix perp long against them, earning
+//! the premiums (`GammaVault`, the `gamma_*` instructions).
+//!
 //! The code is in two layers. What every vault needs, whatever it trades: its accounts, errors and events (`state`),
 //! share pricing (`math`), token moves (`token`) and Jupiter swaps (`swap`). And the venue a vault hedges on:
 //! Phoenix perpetuals (`phoenix`: its instructions, the accounts it is read from, and the vault's valuation). The
@@ -23,6 +27,7 @@
 
 pub mod instructions;
 pub mod math;
+pub mod options;
 pub mod phoenix;
 pub mod state;
 pub mod swap;
@@ -30,7 +35,7 @@ pub mod token;
 
 use anchor_lang::prelude::*;
 use instructions::*;
-use state::VaultKind;
+use state::{GammaParams, VaultKind};
 
 declare_id!("GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr");
 
@@ -122,5 +127,116 @@ pub mod vanna_hedging_vault {
         usdc_amount: u64,
     ) -> Result<()> {
         instructions::rebalance(ctx, gti, atb, buy_asset, asset_amount, usdc_amount)
+    }
+
+    // ---------------------------------------------------------------- gamma vaults: admin
+    //
+    // A gamma vault writes calls on Vanna's options venue and holds a Phoenix perp long against them (`GammaVault`).
+    // Its user and keeper instructions take Phoenix's `gti` and `atb` index accounts first in `remaining_accounts`,
+    // then the series of every leg its options position holds.
+
+    pub fn create_gamma_vault(
+        ctx: Context<CreateGammaVault>,
+        market: MarketParams,
+        underlying: u8,
+        params: GammaParams,
+        authority_nonce: u64,
+    ) -> Result<()> {
+        instructions::create_gamma_vault(ctx, market, underlying, params, authority_nonce)
+    }
+
+    pub fn update_gamma_vault(ctx: Context<UpdateGammaVault>, params: GammaParams) -> Result<()> {
+        instructions::update_gamma_vault(ctx, params)
+    }
+
+    /// The keeper (or the admin): open or close a gamma vault's deposits.
+    pub fn set_gamma_deposits_open(ctx: Context<SetGammaDeposits>, open: bool) -> Result<()> {
+        instructions::set_gamma_deposits_open(ctx, open)
+    }
+
+    // ---------------------------------------------------------------- gamma vaults: users
+
+    pub fn gamma_deposit<'info>(
+        ctx: Context<'info, GammaDeposit<'info>>,
+        gti: u8,
+        atb: u8,
+        usdc_amount: u64,
+        min_shares: u64,
+    ) -> Result<()> {
+        instructions::gamma_deposit(ctx, gti, atb, usdc_amount, min_shares)
+    }
+
+    pub fn gamma_withdraw<'info>(
+        ctx: Context<'info, GammaWithdraw<'info>>,
+        gti: u8,
+        atb: u8,
+        shares: u64,
+        min_usdc_out: u64,
+    ) -> Result<()> {
+        instructions::gamma_withdraw(ctx, gti, atb, shares, min_usdc_out)
+    }
+
+    pub fn request_gamma_withdrawal(ctx: Context<RequestGammaWithdrawal>, shares: u64) -> Result<()> {
+        instructions::request_gamma_withdrawal(ctx, shares)
+    }
+
+    /// Anyone: pays a queued withdrawal from idle USDC, to its holder.
+    pub fn claim_gamma_withdrawal<'info>(ctx: Context<'info, ClaimGammaWithdrawal<'info>>, gti: u8, atb: u8) -> Result<()> {
+        instructions::claim_gamma_withdrawal(ctx, gti, atb)
+    }
+
+    pub fn cancel_gamma_withdrawal(ctx: Context<CancelGammaWithdrawal>) -> Result<()> {
+        instructions::cancel_gamma_withdrawal(ctx)
+    }
+
+    /// Anyone holding shares, while the vault holds nothing on either venue: their part of its USDC, no price needed.
+    pub fn gamma_exit_pro_rata<'info>(
+        ctx: Context<'info, GammaExitProRata<'info>>,
+        gti: u8,
+        atb: u8,
+        shares: u64,
+    ) -> Result<()> {
+        instructions::gamma_exit_pro_rata(ctx, gti, atb, shares)
+    }
+
+    // ---------------------------------------------------------------- gamma vaults: keeper
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn gamma_write_calls<'info>(
+        ctx: Context<'info, GammaWriteCalls<'info>>,
+        gti: u8,
+        atb: u8,
+        amount: u64,
+        min_usdc: u64,
+        collateral: u64,
+        ttl_secs: u32,
+    ) -> Result<()> {
+        instructions::gamma_write_calls(ctx, gti, atb, amount, min_usdc, collateral, ttl_secs)
+    }
+
+    pub fn gamma_cover_calls(ctx: Context<GammaOptions>, amount: u64, max_usdc: u64, ttl_secs: u32) -> Result<()> {
+        instructions::gamma_cover_calls(ctx, amount, max_usdc, ttl_secs)
+    }
+
+    pub fn gamma_add_call_collateral(ctx: Context<GammaOptions>, amount: u64) -> Result<()> {
+        instructions::gamma_add_call_collateral(ctx, amount)
+    }
+
+    pub fn gamma_cancel_order(ctx: Context<GammaCancelOrder>, intent_id: u64) -> Result<()> {
+        instructions::gamma_cancel_order(ctx, intent_id)
+    }
+
+    pub fn gamma_hedge<'info>(ctx: Context<'info, GammaPerp<'info>>, gti: u8, atb: u8, buy: bool, lots: u64) -> Result<()> {
+        instructions::gamma_hedge(ctx, gti, atb, buy, lots)
+    }
+
+    pub fn gamma_move_margin<'info>(
+        ctx: Context<'info, GammaPerp<'info>>,
+        gti: u8,
+        atb: u8,
+        into_phoenix: bool,
+        amount: u64,
+    ) -> Result<()> {
+        instructions::gamma_move_margin(ctx, gti, atb, into_phoenix, amount)
     }
 }
