@@ -97,9 +97,27 @@ start. On other markets the tokens stay in the wallet.
 
 ## 2. Gamma vault
 
-One vault per asset (SOL, ETH, BTC), in `vanna_hedging_vault`. Users deposit USDC. The vault sells weekly calls 5% to
-25% out of the money and holds a long Phoenix perp equal to the calls' delta, so price moves mostly cancel. What is
-left is a short volatility position: the vault earns when the asset moves less than the options' price implied.
+One vault per asset (SOL, ETH, BTC), in `vanna_hedging_vault`. Users deposit USDC and get shares.
+
+**The strategy.** Each week the vault sells out-of-the-money calls, usually at a delta of about 0.30 to 0.33 (the
+bot's range is 0.10 to 0.40), and holds a long Phoenix perp equal to their delta. Three calls at 0.33 delta move like
+one unit of the asset, so for every three calls sold the vault holds about one unit long. Price moves on the two sides
+mostly cancel. What is left is a short gamma position.
+
+**Where the yield comes from.** Selling a call pays a premium up front. The call loses value every day, and if the
+price is still under the strike at expiry, it expires worthless and the vault keeps the whole premium. Keeping the hedge
+costs a little each time the price moves (the perp is added to as the price rises and cut as it falls), so the return
+is the premium less that cost. It is positive when the asset moves less than the option price implied, which is the
+usual case in crypto: implied volatility tends to sit above the volatility that follows.
+
+**The bot keeps the hedge.** Delta changes with every price move and as expiry nears, so the position needs constant
+watching. The gamma bot ([`vanna-gamma-keeper/`](vanna-gamma-keeper), on a GCP VM) checks it every minute. It reads
+the calls' greeks and implied volatility from Derive, resizes the perp once it drifts 20% off the calls' delta, and buys
+a call back if its delta reaches 0.9. It sells only when Derive's implied volatility is at least 5 points over its
+forecast of realized volatility, and never right after a price spike or jump. Otherwise the vault waits in USDC.
+
+**When it loses.** A sharp move, above all a jump the hedge cannot follow, can cost more than the premium. Each call
+loses at most its collateral.
 
 ```
 E[P&L]       ≈ vega × (σ_implied − σ_realized)          per call, over its life
@@ -109,22 +127,15 @@ share_price  = value / supply
 
 **How a call executes**
 
-1. **Decide.** The gamma bot picks the call (strike, expiry, size) and the least premium it accepts.
-2. **Write on Solana.** `gamma_write_calls` sends a sell order to Vanna's options market (`vanna_options`). The
+1. **Write on Solana.** `gamma_write_calls` sends a sell order to Vanna's options market (`vanna_options`). The
    collateral, 40% of spot per call, moves into the market's escrow.
-3. **Hedge on Derive.** Vanna's operator sells the same calls on [Derive](https://derive.xyz) by RFQ, then fills the
+2. **Hedge on Derive.** Vanna's operator sells the same calls on [Derive](https://derive.xyz) by RFQ, then fills the
    order on Solana. The vault receives Derive's price less Derive's fee and a $0.20 spread per contract. Vanna's book
    stays flat: long the vault's calls on Solana, short the same calls on Derive.
-4. **Hedge the delta.** The bot keeps the long perp at the calls' delta (`gamma_hedge`) and buys a call back
-   (`gamma_cover_calls`) once its delta reaches 0.9.
-5. **Settle.** At expiry the series settles at Derive's settlement price, which must be within 2% of Pyth's. Each call
+3. **Hedge the delta.** `gamma_hedge` sets the long perp; `gamma_cover_calls` buys calls back.
+4. **Settle.** At expiry the series settles at Derive's settlement price, which must be within 2% of Pyth's. Each call
    pays `max(0, S − K)` from its own collateral, never more, and the rest comes back to the vault. Vanna's position on
    Derive settles for the same amount.
-
-**The gamma bot** ([`vanna-gamma-keeper/`](vanna-gamma-keeper)) is the decision maker: when to write, which call, how
-many, when to buy back and how large the hedge is. It runs on GCP (a Compute Engine VM) and every minute reads the
-vault's option positions and balances from the chain and the option prices from Derive. It writes only when Derive's
-implied volatility is at least 5 points over its forecast of realized volatility; otherwise the vault stays in USDC.
 
 **Deposits and withdrawals.** USDC in and out at the vault's value; nothing trades on a deposit. The vault keeps 10% of
 its value idle for withdrawals; anything larger waits in a queue until calls settle.
@@ -140,15 +151,18 @@ from the vault's own accounts, so the shares count as collateral.
 
 ## 3. Basis vault
 
-One vault per asset (SOL, ETH, BTC), also in `vanna_hedging_vault`. The vault holds the asset and a Phoenix perp short
-of the same size at 1x, so price moves cancel and it earns the funding that longs pay shorts. Funding is positive while
-the market leans long (more long open interest than short). The vault's own short pushes funding down, so each short
-is capped at 25% of the market's open interest.
+One vault per asset (SOL, ETH, BTC), also in `vanna_hedging_vault`. Users deposit and withdraw USDC only and get
+shares (plain SPL tokens, no lockup).
 
-Users deposit and withdraw USDC only. Jupiter does the swap and Phoenix fills the short in the same instruction, so
-nothing waits in a queue. Each deposit and withdrawal is priced from the vault's value before and after its own trade,
-so every user pays their own swap and taker fees. Shares are plain SPL tokens with no lockup. Phoenix takes only USDC
-(as PhUSD, through Ember) and native SOL as collateral, so the SOL vault works differently:
+**The strategy.** The vault buys the asset at spot and shorts the same amount on Phoenix perps at 1x. When the price
+rises, the spot gains what the short loses, and the other way round, so the vault's dollar value stays flat: it is
+delta neutral. Jupiter's swap and Phoenix's fill happen in the same instruction, so a deposit is hedged the moment it
+lands and nothing waits in a queue.
+
+**Where the yield comes from.** Funding. When more traders are long than short, the perp trades above spot and longs
+pay shorts. The vault is always short, so it collects that payment, and the keeper reinvests it into more of the asset
+and a bigger short, so it compounds. Phoenix takes only USDC (as PhUSD, through Ember) and native SOL as collateral, so
+the SOL vault can short its whole value and the others half of it:
 
 | Vault | Of each USDC deposited | Phoenix margin | Vault APY |
 |---|---|---|---|
@@ -161,14 +175,19 @@ share_price  = value / supply
 vault_APY    ≈ funding_APR × short_notional / value
 ```
 
-The keeper reinvests funding into more of the asset and a bigger short. It closes a vault's deposits
-(`set_deposits_open`) while 7-day funding is below about 8% a year, and reopens them when it recovers.
+**The keeper watches funding.** Funding moves with the market, so the keeper closes a vault's deposits
+(`set_deposits_open`) while 7-day funding is below about 8% a year, and reopens them when it recovers. It also restores
+the Phoenix margin and rebalances within the vault's limits.
+
+**When it loses.** If funding turns negative, shorts pay longs and the vault slowly loses value. The vault's own short
+also pushes funding down, which is why each short is capped at 25% of the market's open interest.
 
 **Guardrails** (checked on chain)
 
-- **Caps.** The short stays within 25% of Phoenix's open interest and the vault's position, asset and single-deposit
-  caps (at launch: SOL $100k and 450 SOL, ETH $300k, BTC $750k), checked on every deposit and reinvest. Caps never
-  block withdrawals.
+- **Caps.** Short at most 25% of Phoenix's open interest, plus position, asset and single-deposit caps (at launch: SOL
+  $100k and 450 SOL, ETH $300k, BTC $750k), checked on every deposit and reinvest. Caps never block withdrawals.
+- **Fair pricing.** Each deposit and withdrawal is priced from the vault's value before and after its own trade, so
+  every user pays their own swap and taker fees.
 - **Swaps.** Only Jupiter's `shared_accounts_route`, filled within `slippage_bps` of Phoenix's mark. Afterwards the
   vault checks that nothing else moved.
 - **Keeper.** Rebalances within 20 bps of the mark and $50k a day per vault (hard ceilings: 50 bps, $500k).
@@ -258,107 +277,36 @@ for review.
 
 ## Build and test
 
-Needs Rust 1.89.0 (from `rust-toolchain.toml`), Solana CLI 2.3 with platform-tools v1.52, Anchor CLI 1.1.2 and Node.js 20+.
+Needs Rust 1.89.0, Solana CLI 2.3 (platform-tools v1.52), Anchor CLI 1.1.2 and Node.js 20+.
 
 ```bash
-# Programs -> target/deploy/*.so
+# Build: programs -> target/deploy, IDLs -> target/idl
 for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool vanna_hedging_vault; do
   cargo build-sbf --tools-version v1.52 --manifest-path programs/$p/Cargo.toml
 done
-
-# Vanna's options venue (the gamma vaults write their calls on it). Build it outside target/deploy (in place, cargo
-# would write a new program keypair there, not the venue's 9Qca... key), then copy it next to the others.
+# the options market builds outside target/deploy, so cargo does not write a new program key there
 cargo build-sbf --tools-version v1.52 --manifest-path programs/vanna_options/Cargo.toml --sbf-out-dir /tmp/vanna-options
 cp /tmp/vanna-options/vanna_options.so target/deploy/
-
-# IDLs -> target/idl/*.json (the scripts read them)
 for p in vanna_credit_layer vanna_oracle vanna_validator outcome_yield_pool vanna_hedging_vault vanna_options; do
   anchor idl build -p $p -o target/idl/$p.json -t target/types/$p.ts
 done
 
-cargo test --manifest-path tests/Cargo.toml                   # Rust suites (build the programs first)
-cargo test -p vanna_options                                   # the options venue on its own
-cargo test --manifest-path tests/Cargo.toml --release --test prediction_vault   # the vault's suite alone
-(cd tests/basis_vault && cargo test)                          # the basis and gamma vaults, alone and as a margin's venue (see its Cargo.toml)
-cd scripts && npm ci && npm run typecheck && npm test         # deploy end to end in LiteSVM
+# Test
+cargo test --manifest-path tests/Cargo.toml   # the core and the Prediction Earn Vault
+cargo test -p vanna_options                   # the options market
+(cd tests/basis_vault && cargo test)          # the basis and gamma vaults (Rust 1.93+); run it before npm test
+cd scripts && npm ci && npm run typecheck && npm test
 ```
 
-The basis vault suite runs Phoenix's mainnet programs in Phoenix's own LiteSVM fixture, in its own workspace (Rust 1.93+).
-Its `gamma` target runs the gamma vaults against the real `vanna_options` program. It and the `margin` target write
-the chains the scripts' tests run on (`target/basis-vault/*.json.gz`), so run it before `npm test`.
-
-Deploy the Prediction Earn Vault after Vanna and its USDC pool. `apply` deploys the program when it is missing,
-initializes its config (signed by the upgrade authority), allows the markets in `scripts/config/prediction-vault.json`
-and creates one pool per market over Vanna's USDC reserve:
+**Deploy** in this order (run `plan` first to see what each one would send):
 
 ```bash
 cd scripts
-npm run deploy -- apply --network fork                # Vanna first
-npm run prediction-vault -- plan --network fork        # what it would send
-npm run prediction-vault -- apply --network fork
-npm run prediction-vault -- status --network fork
-# mainnet: add --yes; the first deploy needs the keypair of 4kFzca1u9TUAVK7BjJZ5vVtfJ2QRATs38vN8Bq6qZwG3 (--program-keypair)
+npm run deploy -- apply --network fork             # Vanna
+npm run prediction-vault -- apply --network fork   # the Prediction Earn Vault and its markets
+npm run basis-vaults -- apply --network fork       # the vault program and the basis vaults
+npm run gamma-vaults -- apply --network fork       # the gamma vaults, once Vanna's options market is live
 ```
 
-Deploy the basis vaults after Vanna. `apply` deploys `vanna_hedging_vault` when it is missing, initializes it (signed
-by the upgrade authority), creates the three vaults of `scripts/config/basis-vaults.json` (each vault's Phoenix market,
-order book, tick and lot size are read from Phoenix's accounts on chain), prices PHUSD and each vault's shares in the
-oracle, registers the shares as collateral and the vault program as an integration. Set `keeper` in the config first.
-Phoenix must then onboard each vault's trader (its onboarding is permissioned); `status` lists them:
-
-```bash
-cd scripts
-npm run basis-vaults -- plan --network fork
-npm run basis-vaults -- apply --network fork
-npm run basis-vaults -- status --network fork
-# mainnet: add --yes; the first deploy needs the keypair of GtuQoYxzytGKtLqQGkYrVbsaPHTZN5jboP25DrSmKvGr (--program-keypair)
-```
-
-Deploy the gamma vaults after the basis vaults, with Vanna's options market live. `apply` creates the three vaults of
-`scripts/config/gamma-vaults.json`, prices their shares in the oracle and registers them as collateral. Phoenix must
-then onboard each vault's trader; `status` lists them:
-
-```bash
-cd scripts
-npm run gamma-vaults -- plan --network fork
-npm run gamma-vaults -- apply --network fork
-npm run gamma-vaults -- status --network fork
-# mainnet: add --yes; --admin <multisig> --export file.json builds the transactions for a multisig instead
-```
-
-A simple keeper bot for tests and forks (production runs `vanna-gamma-keeper`), with the vault program's keeper key:
-
-```bash
-cd scripts
-npm run gamma-keeper -- plan --network fork     # what it would do now: plans and simulates, sends nothing
-npm run gamma-keeper -- once --network fork     # one tick
-npm run gamma-keeper -- run --network fork      # a tick every tickSecs, until Ctrl-C
-# mainnet: add --yes; --keypair <keeper key>, --vault ETH for one vault, --lookup-table <address> to reuse its table
-# DERIVE_API and PHOENIX_API override the endpoints in config/gamma-keeper.json
-```
-
-**End to end on a mainnet fork** ([surfpool](https://github.com/txtx/surfpool) 1.9 or later). Start it with the admin,
-keeper and operator keys funded, then deploy in this order:
-
-```bash
-surfpool start --network mainnet --no-tui --airdrop-keypair-path admin.json --airdrop <keeper> --airdrop <operator>
-cd scripts && export ANCHOR_WALLET=admin.json
-npm run deploy-fork && npm run deploy -- apply --network fork
-npm run prediction-vault -- apply --network fork  # with markets still open in the vault config
-npm run basis-vaults -- apply --network fork      # with `keeper` set in the basis config
-npm run options-venue-fork -- --operator <operator address>
-npm run gamma-vaults -- apply --network fork
-npm run gamma-e2e-fork -- --keeper keeper.json --operator operator.json
-```
-
-`gamma-e2e-fork` runs an ETH gamma vault through a week: deposit, write, hedge, settle, withdraw. It plays the options
-market's operator, Phoenix's onboarding and Pyth, which nobody runs on a fork. The fork's clock cannot go back, so use
-a fresh fork or pass `--skip-expiry`.
-
-Live checks against mainnet (read-only; set `RPC_URL` for your own RPC):
-
-```bash
-cargo test --manifest-path tests/Cargo.toml --test test_oracle_live -- --ignored --test-threads=1 --nocapture
-cd scripts && npm run check-config
-```
-
+Add `--yes` on mainnet. Phoenix must then onboard each vault's trader. Mainnet program keys, the test keeper, an
+end-to-end run on a mainnet fork and live checks: [scripts/README.md](scripts/README.md).
