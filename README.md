@@ -7,12 +7,12 @@ This repo connects that credit to four products:
 
 | | Product | For | Earns |
 |---|---|---|---|
-| 1 | **Basis vault** on Phoenix | Margin users (borrowed USDC), or anyone with USDC | Phoenix funding, delta neutral |
-| 2 | **Leveraged perps** on Phoenix | Margin users | Price moves, with Vanna leverage × Phoenix leverage |
-| 3 | **Prediction Earn Vault** | Holders of YES / NO tokens | Vanna's USDC lending rate, while keeping the bet |
-| 4 | **Gamma vault** on Vanna options and Phoenix | Margin users (borrowed USDC), or anyone with USDC | Implied minus realized volatility: short weekly calls, delta hedged with a long perp |
+| 1 | **Prediction Earn Vault** | Holders of YES / NO tokens | Vanna's USDC lending rate, while keeping the bet |
+| 2 | **Gamma vault** on Vanna options and Phoenix | Margin users (borrowed USDC), or anyone with USDC | Implied minus realized volatility (short gamma): short weekly calls, delta hedged with a long perp |
+| 3 | **Basis vault** on Phoenix | Margin users (borrowed USDC), or anyone with USDC | Phoenix funding, delta neutral |
+| 4 | **Leveraged perps** on Phoenix | Margin users | Price moves, with Vanna leverage × Phoenix leverage |
 
-Products 1, 2 and 4 borrow from Vanna's pools. Product 3 adds USDC to them. Together they form a loop (see [Flywheel](#flywheel)).
+Product 1 adds USDC to Vanna's pools. Products 2, 3 and 4 borrow from them. Together they form a loop (see [Flywheel](#flywheel)).
 
 [App](https://test.solana.vanna.finance) · [Docs](https://docs.vanna.finance)
 
@@ -28,118 +28,35 @@ flowchart LR
         margin -.- risk
     end
 
+    holder(["YES / NO holder"]) -->|"deposit"| pred["Prediction Earn Vault"]
     lender(["Lender"]) -->|"supply USDC"| pool
     trader(["Trader"]) -->|"deposit collateral"| margin
-    holder(["YES / NO holder"]) -->|"deposit"| pred
 
+    pred -->|"merge YES + NO → CASH"| world[("World prediCt")]
+    pred -->|"CASH → USDC"| jup[("Jupiter")]
+    pred -->|"supply USDC"| pool
+
+    margin -->|"farm"| gamma["Gamma vault<br/>short weekly calls + long perp"]
     margin -->|"farm"| basis["Basis vault<br/>spot long + 1x perp short"]
     margin -->|"trade"| perps["Perp position<br/>up to 5x"]
-    margin -->|"farm"| gamma["Gamma vault<br/>short weekly calls + long perp"]
-    basis --> phoenix[("Phoenix perps")]
-    perps --> phoenix
-    gamma -->|"long perp"| phoenix
     gamma -->|"write calls"| options[("Vanna options")]
     options -->|"operator hedges by RFQ"| derive[("Derive")]
-    basis -->|"USDC ↔ asset"| jup[("Jupiter")]
-
-    pred["Prediction Earn Vault"] -->|"merge YES + NO → CASH"| world[("World prediCt")]
-    pred -->|"CASH → USDC"| jup
-    pred -->|"supply USDC"| pool
+    gamma -->|"long perp"| phoenix[("Phoenix perps")]
+    basis --> phoenix
+    basis -->|"USDC ↔ asset"| jup
+    perps --> phoenix
 ```
 
 | Component | Role |
 |---|---|
 | `vanna_credit_layer` | Lending pools (Earn), margin accounts (Margin), borrowing, health checks, liquidation. Every external call goes through `margin_execute`. |
 | `vanna_oracle`, `vanna_validator` | Price every holding, Phoenix positions included. Decide which calls a margin account may make and how much each may spend. |
-| `vanna_hedging_vault` | Hedging vaults, per asset (SOL, ETH, BTC): a basis vault hedged on Phoenix perpetuals, and a gamma vault that sells calls on Vanna's options market (`vanna_options`) |
-| `vanna_options` | Vanna's options market on Solana, where the gamma vaults sell their calls. Vanna's operator hedges every trade on Derive by RFQ and settles at Derive's price |
 | `Vanna_outcome_yield_pool` | The Prediction Earn Vault, one pool per World market |
-| Keepers | Basis: reinvest funding, restore margin. Gamma: [`vanna-gamma-keeper`](vanna-gamma-keeper) decides and sends the trades ([§4](#4-gamma-vault)). Prediction: merge matched pairs, `settle` on resolution |
+| `vanna_hedging_vault` | Hedging vaults, per asset (SOL, ETH, BTC): a gamma vault that sells calls on Vanna's options market (`vanna_options`), and a basis vault hedged on Phoenix perpetuals |
+| `vanna_options` | Vanna's options market on Solana, where the gamma vaults sell their calls. Vanna's operator hedges every trade on Derive by RFQ and settles at Derive's price |
+| Keepers | Prediction: merge matched pairs, `settle` on resolution. Gamma: [`vanna-gamma-keeper`](vanna-gamma-keeper) decides and sends the trades ([§2](#2-gamma-vault)). Basis: reinvest funding, restore margin |
 
-## 1. Basis vault
-
-The vault buys an asset at spot and opens a short of the same size on Phoenix perps at 1x. Price moves on the two legs cancel, so the vault's USD value stays flat. It earns the funding that longs pay shorts.
-
-**Why it earns.** When longs outweigh shorts in a market's open interest (OI), the perp trades above spot and longs pay shorts funding. The vault is always short, so it earns while the market leans long. Its own short adds to the short side, which pushes funding down. To limit that effect, each vault's short is capped at 25% of the market's OI at launch.
-
-**How a deposit is hedged.** Phoenix takes only USDC (as PhUSD, through Ember) and native SOL as collateral, so the SOL vault works differently from the others:
-
-| Vault | A $10,000 USDC deposit | Margin | Short |
-|---|---|---|---|
-| SOL | All of it buys SOL, posted to Phoenix | The SOL itself (counted at 80%) | = SOL held |
-| ETH, BTC | $5,000 buys the asset, $5,000 stays as USDC | USDC, 1x | = asset held |
-
-Users deposit and withdraw USDC only. Jupiter does the swap, and Phoenix fills the short in the same instruction, so nothing waits in a queue. Shares are plain SPL tokens with no lockup.
-
-**Formulas**
-
-```
-NAV          = asset_held × mark + USDC_margin + unrealized_PnL + unsettled_funding
-share_price  = NAV / supply
-shares_out   = (NAV_after − NAV_before) × (supply + 1e6) / (NAV_before + 1e6)
-
-vault_APY   ≈ funding_APR × short_notional / NAV
-            ≈ funding_APR          SOL vault (the whole NAV is shorted)
-            ≈ funding_APR / 2      ETH, BTC (half the NAV is margin)
-```
-
-- **Fair pricing.** Each deposit and withdrawal is priced from the NAV before and after its own trade, so every user pays their own swap and taker fees.
-- **Compounding.** Funding raises the NAV as it accrues. The keeper reinvests it into more of the asset and a bigger short.
-
-**With Vanna leverage.** Post collateral on Margin, borrow USDC and deposit it into the vault:
-
-```
-net_APY = L × vault_APY − (L − 1) × USDC_borrow_APR        L = Vanna leverage (1x–5x in the app)
-```
-
-Example (illustrative rates): SOL vault at 16% and USDC borrow at 8%. At 3x, `3 × 16 − 2 × 8 = 32%` on equity. Leverage helps only while `vault_APY > borrow_APR`. The vault is delta neutral, so price moves barely touch the margin account's health. The risks are funding turning negative and borrow rates rising.
-
-**Launch caps** (Phoenix data from 2026-10-06)
-
-| Vault | Phoenix OI | Funding 30d / 7d | Short cap | Note |
-|---|---|---|---|---|
-| SOL | $7.9M | 20.5% / 16.2% | 25% of OI, $100k | Stops at 450 SOL (Phoenix counts ≤ 500 SOL per trader) |
-| ETH | $1.07M | 6.9% / −0.2% | 25% of OI, $300k | Deposits closed while 7-day funding is negative |
-| BTC | $2.4M | 8.2% / 12.5% | 25% of OI, $750k | |
-
-**Guardrails**
-
-- **Caps.** OI share, position size, asset units and single-deposit size are checked on every deposit and reinvest. Caps never block withdrawals.
-- **Funding guard.** `set_deposits_open` lets the keeper close a vault's deposits when 7-day funding falls below about 8% a year, and reopen them when it recovers.
-- **Swaps.** Only Jupiter's `shared_accounts_route` is allowed. The fill is checked against Phoenix's mark within `slippage_bps`, and afterwards the vault confirms nothing else moved.
-- **Keeper limits.** Rebalances stay within 20 bps of the mark and $50k a day per vault (hard ceilings: 50 bps, $500k).
-
-**Instructions** (`vanna_hedging_vault`, `instructions/{user,keeper,admin}.rs`)
-
-| Instruction | Signer | What it does |
-|---|---|---|
-| `deposit(usdc_amount, min_shares, route)` | anyone | Buys the asset through the Jupiter `route` (ETH, BTC: half the USDC; SOL: all of it), trades the Phoenix short to match the asset now held, and mints shares for the value the deposit added after its own swap and trade. Refused while the vault owes more than it holds |
-| `withdraw(shares, min_usdc_out, route)` | holder | Closes the leaver's part of the short, sells their part of the asset through `route` (resized to the exact amount), pays the rest from Phoenix in USDC. No caps |
-| `exit_in_kind(shares)` | holder | Only while the vault has no Phoenix position (market delisted, Phoenix's views failing): the holder's part in kind, no price needed |
-| `rebalance(buy_asset, asset_amount, usdc_amount)` | keeper | Swaps asset against USDC with the keeper within `keeper_band_bps` of the mark, then trades the short to match. `buy_asset` reinvests funding; both amounts zero re-hedges only. Never below `margin_bps` or past the caps |
-| `set_deposits_open(open)` | keeper, admin | The funding guard |
-| `sync_phoenix_accounts` | anyone | Follows Phoenix when it moves its asset map, withdraw queue or token vault |
-
-Every instruction that touches Phoenix takes Phoenix's global trader index and active trader buffer accounts first in
-`remaining_accounts`; `gti` and `atb` say how many of each.
-
-## 2. Leveraged perps
-
-A margin account can trade Phoenix perps with borrowed funds. Vanna leverages the capital (actual leverage) and Phoenix leverages the position (synthetic leverage).
-
-```
-capital   = equity × L_vanna            borrowed on Vanna: (L_vanna − 1) × equity
-position  = capital × L_perp            Phoenix: up to 5x on SOL, ETH, BTC
-exposure  = equity × L_vanna × L_perp
-```
-
-Example: $1,000 equity, 2x on Vanna and 5x on Phoenix gives a $10,000 position, 10x on equity. A 1% price move is ±$100, or 10% of equity.
-
-- **Execution.** The margin account moves USDC into Phoenix (through Ember, as PhUSD) and places market orders, with up to 4 open positions. Each call is checked by `vanna_validator` and followed by a health check, so an order that would put the account under its borrowing line fails.
-- **One book.** The oracle counts the Phoenix collateral and positions as part of the margin account, so the whole account is cross-margined.
-- **Liquidation.** A liquidator closes Phoenix positions at a price within `500 bps / market leverage` of the index (1% at 5x, never more than 3%) and repays the debt in the same transaction.
-
-## 3. Prediction Earn Vault
+## 1. Prediction Earn Vault
 
 YES and NO tokens sit idle until their market resolves. This vault turns matched YES/NO pairs into USDC and lends it on Vanna. Depositors keep their side of the bet and earn interest on it.
 
@@ -161,9 +78,15 @@ side_APY    ≈ Vanna_USDC_supply_APY × sets_merged / side_deposited
 
 Example: 1,000 YES and 400 NO are deposited, so 400 sets are merged and 400 USDC is lent on Vanna. NO is fully matched and earns the full rate. YES earns 400 / 1,000 = 40% of it.
 
+**Bet slip.** On the app's Predict page, an event with several outcomes (a match, a multi-outcome question, a price
+ladder) can be bought as a slip: up to 8 outcomes, YES or NO, each with its own amount (0.1 to 5,000 CASH or USDC),
+with one wallet approval. Before buying, the slip shows what it pays for each way the event can end ("If this happens
+/ Pays"). On a market the vault allows, every side bought goes into the vault in the same batch, so it earns from the
+start. On other markets the tokens stay in the wallet.
+
 **Why it boosts liquidity**
 
-- **For Vanna.** Every matched pair adds 1 USDC to the pool that margin users borrow from to farm the basis vault or trade on Phoenix.
+- **For Vanna.** Every matched pair adds 1 USDC to the pool that margin users borrow from to farm the gamma and basis vaults or trade on Phoenix.
 - **For prediction markets.** A position earns while it waits for resolution. The scarce side earns the full rate, which gives traders a reason to buy it on the market.
 
 **Guardrails**
@@ -172,7 +95,7 @@ Example: 1,000 YES and 400 NO are deposited, so 400 sets are merged and 400 USDC
 - **Isolated markets.** Each market has its own pool (a PDA seeded by market and reserve), so markets never share funds.
 - **Late deposits.** Deposits stop as soon as World determines the outcome.
 
-## 4. Gamma vault
+## 2. Gamma vault
 
 One vault per asset (SOL, ETH, BTC), in `vanna_hedging_vault`. Users deposit USDC. The vault sells weekly calls 5% to
 25% out of the money and holds a long Phoenix perp equal to the calls' delta, so price moves mostly cancel. What is
@@ -215,12 +138,79 @@ its value idle for withdrawals; anything larger waits in a queue until calls set
 **With Vanna leverage.** A margin account can deposit into and withdraw from a gamma vault. The oracle prices the share
 from the vault's own accounts, so the shares count as collateral.
 
+## 3. Basis vault
+
+One vault per asset (SOL, ETH, BTC), also in `vanna_hedging_vault`. The vault holds the asset and a Phoenix perp short
+of the same size at 1x, so price moves cancel and it earns the funding that longs pay shorts. Funding is positive while
+the market leans long (more long open interest than short). The vault's own short pushes funding down, so each short
+is capped at 25% of the market's open interest.
+
+Users deposit and withdraw USDC only. Jupiter does the swap and Phoenix fills the short in the same instruction, so
+nothing waits in a queue. Each deposit and withdrawal is priced from the vault's value before and after its own trade,
+so every user pays their own swap and taker fees. Shares are plain SPL tokens with no lockup. Phoenix takes only USDC
+(as PhUSD, through Ember) and native SOL as collateral, so the SOL vault works differently:
+
+| Vault | Of each USDC deposited | Phoenix margin | Vault APY |
+|---|---|---|---|
+| SOL | All of it buys SOL | The SOL itself (counted at 80%) | ≈ funding APR |
+| ETH, BTC | Half buys the asset, half stays USDC | The USDC, 1x | ≈ funding APR / 2 |
+
+```
+value        = asset_held × mark + USDC_margin + unrealized_PnL + unsettled_funding
+share_price  = value / supply
+vault_APY    ≈ funding_APR × short_notional / value
+```
+
+The keeper reinvests funding into more of the asset and a bigger short. It closes a vault's deposits
+(`set_deposits_open`) while 7-day funding is below about 8% a year, and reopens them when it recovers.
+
+**Guardrails** (checked on chain)
+
+- **Caps.** The short stays within 25% of Phoenix's open interest and the vault's position, asset and single-deposit
+  caps (at launch: SOL $100k and 450 SOL, ETH $300k, BTC $750k), checked on every deposit and reinvest. Caps never
+  block withdrawals.
+- **Swaps.** Only Jupiter's `shared_accounts_route`, filled within `slippage_bps` of Phoenix's mark. Afterwards the
+  vault checks that nothing else moved.
+- **Keeper.** Rebalances within 20 bps of the mark and $50k a day per vault (hard ceilings: 50 bps, $500k).
+- **No price needed to leave.** While the vault has no Phoenix position (market delisted, Phoenix's views failing),
+  `exit_in_kind` pays a holder their part in kind.
+
+**With Vanna leverage.** Borrow USDC on Margin and deposit it into the vault:
+
+```
+net_APY = L × vault_APY − (L − 1) × USDC_borrow_APR        L = Vanna leverage (1x–5x in the app)
+```
+
+Example (illustrative rates): the SOL vault at 16% and USDC borrow at 8%. At 3x, `3 × 16 − 2 × 8 = 32%` on equity.
+Leverage helps only while the vault earns more than the borrow rate. The vault is delta neutral, so price moves barely
+touch the margin account's health.
+
+Instructions are in `instructions/{user,keeper,admin}.rs`: `deposit`, `withdraw`, `exit_in_kind`, `rebalance` (keeper),
+`set_deposits_open` and `sync_phoenix_accounts`. Those that touch Phoenix take Phoenix's global trader index and active
+trader buffer accounts first in `remaining_accounts`; `gti` and `atb` say how many of each.
+
+## 4. Leveraged perps
+
+A margin account can trade Phoenix perps with borrowed funds. Vanna leverages the capital (actual leverage) and Phoenix leverages the position (synthetic leverage).
+
+```
+capital   = equity × L_vanna            borrowed on Vanna: (L_vanna − 1) × equity
+position  = capital × L_perp            Phoenix: up to 5x on SOL, ETH, BTC
+exposure  = equity × L_vanna × L_perp
+```
+
+Example: $1,000 equity, 2x on Vanna and 5x on Phoenix gives a $10,000 position, 10x on equity. A 1% price move is ±$100, or 10% of equity.
+
+- **Execution.** The margin account moves USDC into Phoenix (through Ember, as PhUSD) and places market orders, with up to 4 open positions. Each call is checked by `vanna_validator` and followed by a health check, so an order that would put the account under its borrowing line fails.
+- **One book.** The oracle counts the Phoenix collateral and positions as part of the margin account, so the whole account is cross-margined.
+- **Liquidation.** A liquidator closes Phoenix positions at a price within `500 bps / market leverage` of the index (1% at 5x, never more than 3%) and repays the debt in the same transaction.
+
 ## Flywheel
 
 ```mermaid
 flowchart LR
     pred["YES / NO deposits"] -->|"matched pairs → USDC"| pool["Vanna USDC pool"]
-    pool -->|"borrowed by margin accounts"| venues["Basis vault · Gamma vault · Phoenix perps"]
+    pool -->|"borrowed by margin accounts"| venues["Gamma vault · Basis vault · Phoenix perps"]
     venues -->|"borrow interest"| pool
     pool -->|"lending yield"| pred
 ```
@@ -229,13 +219,13 @@ More USDC supplied means more to borrow. More borrowing means more interest, whi
 
 ## Risks
 
-- **Negative funding.** When funding turns negative, the basis vault loses value slowly, and a leveraged position also pays borrow interest.
+- **Prediction exits that need USDC.** These wait while Vanna's USDC pool is fully borrowed or paused. Exits covered by unmatched tokens do not wait.
+- **CASH/USDC depeg.** The vault counts CASH and USDC at par. While CASH trades above USDC, exits that need a swap wait.
 - **Volatility.** The gamma vault is short volatility: when the asset moves more than the options priced, it loses. A fast rally can outrun the perp hedge; each call loses at most its collateral. Withdrawals beyond the 10% idle cash wait until calls settle.
 - **Options market and Derive.** Vanna's operator fills, marks and settles the calls, within the vault's limits and Pyth's price. If Derive is down, orders are cancelled and refunded, and open calls settle on Pyth.
+- **Negative funding.** When funding turns negative, the basis vault loses value slowly, and a leveraged position also pays borrow interest.
 - **Leveraged perps.** A position moves `L_vanna × L_perp` times the price. Vanna liquidates the account once it falls below its borrowing line.
-- **Prediction exits that need USDC.** These wait while Vanna's USDC pool is fully borrowed or paused. Exits covered by unmatched tokens do not wait.
 - **Trusted parties.** World's operator resolves markets and can move outcome tokens. Backed can pause xStocks. Phoenix must onboard every trader account.
-- **CASH/USDC depeg.** The vault counts CASH and USDC at par. While CASH trades above USDC, exits that need a swap wait.
 
 ## Repository
 
