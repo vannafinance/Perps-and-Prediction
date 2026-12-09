@@ -1,10 +1,11 @@
 # Vanna: Perps and Prediction
 
 > [!IMPORTANT]
-> **Pitch video: [watch on YouTube](https://youtu.be/GzhS-KRlhKs)** · [Technical video](https://youtu.be/egwn9CFC5nw)
+> ## ▶ [Watch the pitch video (3 min)](https://youtu.be/GzhS-KRlhKs)
 >
-> We missed this video in our submission. It is the product's pitch video, linked here so it can be reviewed with the
-> rest of the project.
+> We missed adding this pitch video to our submission, so it is linked here to be reviewed with the rest of the project.
+
+**Technical video (8 min):** [youtu.be/egwn9CFC5nw](https://youtu.be/egwn9CFC5nw) · **Try the app:** [test.solana.vanna.finance](https://test.solana.vanna.finance)
 
 Vanna credit layer protocol. On the **Earn** page, lenders supply USDC (or USDT, SOL) and earn interest. On the **Margin** page, a user deposits collateral into a margin account and borrows against it with leverage. The validator checks every call the account makes, and the core re-checks the account's health after each one.
 
