@@ -5,7 +5,7 @@
 >
 > We missed adding this pitch video to our submission, so it is linked here to be reviewed with the rest of the project.
 
-**Technical video (8 min):** [youtu.be/egwn9CFC5nw](https://youtu.be/egwn9CFC5nw) · **Try the app:** [test.solana.vanna.finance](https://test.solana.vanna.finance)
+**Technical video (8 min):** [youtu.be/egwn9CFC5nw](https://youtu.be/egwn9CFC5nw) · **Try the app:** [test.solana.vanna.finance](https://test.solana.vanna.finance), access code **2861** (Solana mainnet fork with test funds)
 
 Vanna credit layer protocol. On the **Earn** page, lenders supply USDC (or USDT, SOL) and earn interest. On the **Margin** page, a user deposits collateral into a margin account and borrows against it with leverage. The validator checks every call the account makes, and the core re-checks the account's health after each one.
 
