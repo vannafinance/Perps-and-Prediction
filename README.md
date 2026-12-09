@@ -1,5 +1,10 @@
 # Vanna: Perps and Prediction
 
+> [!IMPORTANT]
+> **Pitch video: [watch on Google Drive](https://drive.google.com/file/d/1YCVENI5H_NF55Mq45dOhEkKFEIUINwia/view)**
+>
+> We missed this video in our submission. It is the product's pitch video, linked here so it can be reviewed with the
+> rest of the project.
 
 Vanna credit layer protocol. On the **Earn** page, lenders supply USDC (or USDT, SOL) and earn interest. On the **Margin** page, a user deposits collateral into a margin account and borrows against it with leverage. The validator checks every call the account makes, and the core re-checks the account's health after each one.
 
@@ -14,7 +19,7 @@ This repo connects that credit to four products:
 
 Product 1 adds USDC to Vanna's pools. Products 2, 3 and 4 borrow from them. Together they form a loop (see [Flywheel](#flywheel)).
 
-[App](https://test.solana.vanna.finance) · [Docs](https://docs.vanna.finance)
+[App](https://test.solana.vanna.finance) · [Docs](https://docs.vanna.finance) · [Pitch video](https://drive.google.com/file/d/1YCVENI5H_NF55Mq45dOhEkKFEIUINwia/view)
 
 ## Architecture
 
